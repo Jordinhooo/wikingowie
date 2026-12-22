@@ -25,6 +25,38 @@ export const OBSTACLES = {
 export const OBSTACLE_VARIANTS = 3;
 export const OBSTACLE_SCALE = [0.8, 1.4];
 
+// Chatka kowala na skraju polany, otwartym frontem do środka wyspy.
+export const SMITHY = {
+  x: 8,
+  z: -5.2,
+  yaw: -0.994,
+  width: 5,
+  depth: 4,
+  seed: 51,
+  flatRadius: 4.8, // tu teren jest równy, dalej łagodnie przechodzi w pagórki
+  blendRadius: 8.5,
+  treeRadius: 5, // bliżej środka chatki nie sięga żadne drzewo ani kamień
+  glow: 9, // jasność żaru
+  smoke: { puffs: 14, life: 7, rise: 4.5, drift: 2.2 },
+};
+
+// Smiðr. Miejsce liczone od środka chatki.
+export const SMITH = {
+  x: 0.42,
+  z: 0.12,
+  turn: 0.3, // młot trzyma w prawej ręce, więc stoi lekko bokiem do kowadła
+  radius: 0.4,
+  tunic: '#5b4636',
+  shoulders: 1.18,
+  stoop: 0.16, // pochylenie nad kowadłem
+  tagHeight: 2.0,
+  hits: 3, // tyle uderzeń, potem przerwa
+  hitEvery: 1.1,
+  hitAt: 0.7,
+  rest: 3.5,
+  talkDistance: 2.5,
+};
+
 export const PLAYER = {
   radius: 0.4,
   runSpeed: 5,
@@ -51,10 +83,19 @@ export const ATTACKS = {
   },
 };
 
+// Bronie u kowala. ready: czy można ją już wybrać.
+export const WEAPONS = {
+  sword: { name: 'Miecz', text: 'Równy we wszystkim. Szybki cios i pełna osłona tarczy.', ready: true, light: ATTACKS.light, heavy: ATTACKS.heavy, reach: '2,0-2,4 m', shield: true },
+  spear: { name: 'Włócznia', text: 'Pchnięcie sięga najdalej, ale trzeba dobrze celować.', ready: false, light: { damage: 13, stamina: 13 }, heavy: { damage: 30, stamina: 35 }, reach: '2,8 m', shield: true },
+  axe: { name: 'Duży topór', text: 'Wolny i ciężki. Mocno odrzuca, a blok trzonkiem przepuszcza połowę obrażeń.', ready: false, light: { damage: 25, stamina: 25 }, heavy: { damage: 55, stamina: 50 }, reach: '2,3 m', shield: false },
+  bow: { name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: false, shot: { damage: [10, 25], stamina: 10 }, reach: 'daleki', shield: false },
+};
+
 export const JUMP = {
   height: 1.2,
   gravity: 20,
   stamina: 10,
+  headRoom: 1.95, // na tej wysokości nad stopami skok zatrzymuje się na dachu
 };
 
 export const COMBAT = {
@@ -107,7 +148,7 @@ export const SOUND = {
   waveReach: 24,
   loudness: {
     swingLight: 0.35, swingHeavy: 0.5, hurtLight: 0.8, hurtHeavy: 1, shield: 0.8, guardBreak: 1, death: 0.9, respawn: 0.4,
-    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5,
+    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, anvil: 0.45,
   },
 };
 
@@ -130,7 +171,7 @@ export const MENU_VIEW = {
 export const CAMERA = {
   fov: 60,
   distance: 4.4,
-  minDistance: 0.25, // plecami do drzewa kamera podchodzi aż do głowy
+  minDistance: 0.06, // plecami do drzewa albo ściany kamera podchodzi aż do głowy
   hideBodyDistance: 0.9, // bliżej niż tyle własna postać znika, żeby nie zasłaniać widoku
   height: 1.75, // punkt nad stopami, na który patrzy kamera
   side: 0.6, // przesunięcie nad prawe ramię, żeby własna postać nie zasłaniała przeciwnika

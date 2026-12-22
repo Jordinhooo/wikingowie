@@ -23,10 +23,13 @@ export async function loadVikingModel() {
   }
 }
 
+// Kopia modelu dla postaci niezależnych.
+export const cloneModel = () => ({ root: cloneWithSkeleton(model.scene), animations: model.animations });
+
 const TAG_FONT = '700 46px system-ui, "Segoe UI", sans-serif', NAME_ROW = 66, BAR_ROW = 24, BAR_WIDTH = 190;
 
 // Sprite zawsze jest zwrócony do kamery. health: 0-1 albo null, gdy paska ma nie być.
-function makeTag(name) {
+export function makeTag(name) {
   const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
   ctx.font = TAG_FONT;
   canvas.width = Math.max(Math.ceil(ctx.measureText(name).width) + 28, BAR_WIDTH + 12);

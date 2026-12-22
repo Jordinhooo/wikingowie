@@ -1,11 +1,13 @@
 // Start gry, główna pętla, wejście do pokoju i wyjście z niego oraz wymiana ciosów z innymi graczami.
 import * as THREE from 'three';
 import { aim, attackOf, parseEvent } from './combat.js';
-import { CAMERA, MENU_VIEW, NETWORK, SPAWN } from './config.js';
+import { CAMERA, MENU_VIEW, NETWORK, SMITH, SPAWN } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
+import { createSmith } from './npc.js';
 import { createPlayer } from './player.js';
 import { createRemotes } from './remote.js';
+import { createSmithy } from './smithy.js';
 import { createSound } from './sound.js';
 import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadVikingModel } from './viking.js';
@@ -34,6 +36,8 @@ async function start() {
   let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
   const sound = createSound();
+  const smithy = createSmithy(scene);
+  const smith = createSmith(scene, { onStrike: (place) => { if (session) sound.play('anvil', place); } });
   // Bez `position` dźwięk należy do własnej postaci.
   function soundMove(kind, position, strength) {
     const { x, y, z } = position ?? player.pos;
@@ -82,6 +86,7 @@ async function start() {
     onResume: resume,
     onLeave: () => leave(),
     onVolume: sound.setVolume,
+    onCloseWeapons: closeWeapons,
   }, sound.settings);
 
   // ---------- pokój ----------
@@ -237,6 +242,27 @@ async function start() {
       ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores()] : null);
   }
 
+  // ---------- kowal ----------
+
+  const nearSmith = (extra = 0) => Boolean(session) && !player.fighter.dead && smith.distanceTo(player.pos) < SMITH.talkDistance + extra;
+
+  function openWeapons() {
+    player.setActive(false);
+    ui.openWeapons();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  function closeWeapons() {
+    if (!ui.weaponsOpen) return;
+    ui.closeWeapons();
+    resume();
+  }
+
+  function updateSmith() {
+    if (ui.weaponsOpen && !nearSmith(1)) closeWeapons(); // śmierć albo odrzut od kowadła
+    ui.setPrompt(nearSmith() && !ui.menuOpen && !ui.weaponsOpen ? 'F: wybierz broń' : '');
+  }
+
   // ---------- menu i mysz ----------
 
   function resume() {
@@ -252,25 +278,27 @@ async function start() {
   }
 
   function updateHint() {
-    if (!session || ui.menuOpen) ui.setHint('');
+    if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
     else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, przytrzymaj, żeby czekać z ciosem. Prawy przycisk: blok, spacja: skok, Esc: menu');
     else ui.setHint('');
   }
 
   document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === canvas || !session) return;
+    if (document.pointerLockElement === canvas || !session || ui.weaponsOpen) return;
     unlockedAt = performance.now();
     pause();
   });
   addEventListener('keydown', (e) => {
     // Esc przy złapanej myszy obsługuje przeglądarka, a menu otwiera się w pointerlockchange.
+    if (e.code === 'Escape' && ui.weaponsOpen) return closeWeapons();
+    if (e.code === 'KeyF' && !e.repeat && nearSmith() && !ui.menuOpen && !ui.weaponsOpen) return openWeapons();
     if (e.code !== 'Escape' || !session || document.pointerLockElement || performance.now() - unlockedAt < 300) return;
     if (ui.menuOpen) resume();
     else pause();
   });
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Tab' || !session || ui.menuOpen) return; // w menu Tab normalnie przechodzi między polami
+    if (e.code !== 'Tab' || !session || ui.menuOpen || ui.weaponsOpen) return; // w menu Tab normalnie przechodzi między polami
     e.preventDefault();
     scoresHeld = true;
   });
@@ -313,6 +341,9 @@ async function start() {
       updateMenuView(dt);
       island.update(time, viking.root.position, Math.PI);
     }
+    smithy.update(time);
+    smith.update(dt, camera);
+    updateSmith();
     updateHint();
     showFight();
   };
@@ -335,7 +366,7 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, ui, sound, world, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

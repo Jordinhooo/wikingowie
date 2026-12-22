@@ -42,7 +42,7 @@ await runTest(5240, async ({ browser, url, check, watch }) => {
   }, [x, z, yaw, block]);
   // Nazwy dźwięków od chwili wyczyszczenia zapisu, każdy z dopiskiem, czy był nasz, czy z miejsca innego gracza.
   const clear = () => Promise.all([a, b].map((p) => p.evaluate(() => { __game.sound.log.length = 0; })));
-  const heard = (page) => page.evaluate(() => __game.sound.log.map((s) => `${s.name}${s.at ? '@' : ''}`));
+  const heard = (page) => page.evaluate(() => __game.sound.log.filter((s) => s.name !== 'anvil').map((s) => `${s.name}${s.at ? '@' : ''}`));
   const scene = async (block, health, heavy = false, stamina = 100) => {
     await place(a, 0, 0, 0);
     await place(b, 0, 1.5, Math.PI, block);

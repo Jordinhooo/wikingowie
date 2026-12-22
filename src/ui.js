@@ -1,5 +1,5 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
-import { PLAYER } from './config.js';
+import { PLAYER, WEAPONS } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { cleanName } from './remote.js';
 
@@ -47,7 +47,7 @@ export function takeMessage() {
   }
 }
 
-// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted) }
+// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted), onCloseWeapons() }
 export function createUI(actions, { volume, muted }) {
   const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
@@ -102,6 +102,29 @@ export function createUI(actions, { volume, muted }) {
   mutedInput.checked = muted;
   for (const input of [volumeInput, mutedInput])
     input.addEventListener('input', () => actions.onVolume(volumeInput.value / 100, mutedInput.checked));
+
+  // ---------- okno z bronią ----------
+
+  const facts = ({ light, heavy, shot, reach, shield }) => [
+    ...(shot ? [['Strzał', `${shot.damage.join('-')} obrażeń, ${shot.stamina} staminy`]] : [
+      ['Lekki', `${light.damage} obrażeń, ${light.stamina} staminy`], ['Mocny', `${heavy.damage} obrażeń, ${heavy.stamina} staminy`],
+    ]),
+    ['Zasięg', reach],
+    ['Tarcza', shield ? 'tak' : 'nie'],
+  ];
+  const make = (tag, text = '', className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
+  for (const [key, weapon] of Object.entries(WEAPONS)) {
+    const card = make('button'), list = make('dl');
+    card.type = 'button';
+    card.dataset.weapon = key;
+    card.disabled = !weapon.ready;
+    for (const [name, value] of facts(weapon)) list.append(make('dt', name), make('dd', value));
+    card.append(make('strong', weapon.name), make('span', weapon.text), list);
+    if (!weapon.ready) card.append(make('em', 'Smiðr jeszcze nad tym pracuje'));
+    card.addEventListener('click', () => actions.onCloseWeapons());
+    $('#weapon-list').append(card);
+  }
+  $('#weapons-close').addEventListener('click', () => actions.onCloseWeapons());
 
   function show(screen) {
     menu.hidden = !screen;
@@ -192,6 +215,20 @@ export function createUI(actions, { volume, muted }) {
     showHome,
     showPause: () => show('pause'),
     hideMenu: () => show(null),
+    get weaponsOpen() { return !$('#weapons').hidden; },
+    openWeapons() {
+      $('#weapons').hidden = false;
+      $('#weapon-list button:enabled').focus();
+    },
+    closeWeapons() {
+      $('#weapons').hidden = true;
+      document.activeElement?.blur();
+    },
+    setPrompt(text) {
+      if ($('#prompt').textContent === text) return;
+      $('#prompt').hidden = !text;
+      $('#prompt').textContent = text;
+    },
     // fighter: { health, stamina } albo null poza grą
     setVitals(fighter) {
       $('#vitals').hidden = !fighter;

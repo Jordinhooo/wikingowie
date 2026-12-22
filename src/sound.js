@@ -34,6 +34,10 @@ const RECIPES = {
     { noise: true, from: 500, to: 1700, time: 0.22, attack: 0.03, width: 0.9 }, { from: 260, to: 620, time: 0.09, delay: 0.05, gain: 0.25 },
   ],
   jump: [{ noise: true, from: 350, to: 900, time: 0.14, attack: 0.03, width: 1 }],
+  anvil: [
+    { from: 1180, to: 1175, time: 0.9, fade: 4 }, { from: 2790, to: 2780, time: 0.6, gain: 0.5, fade: 4 }, { from: 4430, to: 4420, time: 0.35, gain: 0.3, fade: 4 },
+    { noise: true, from: 3000, to: 1500, time: 0.04, gain: 0.6, width: 1.2 },
+  ],
   land: [{ from: 105, to: 48, time: 0.15 }, { noise: true, from: 700, to: 250, time: 0.12, gain: 0.7, width: 1.3 }],
 };
 export const SOUND_NAMES = Object.keys(RECIPES);

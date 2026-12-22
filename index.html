@@ -62,6 +62,7 @@
           <dt>Scroll albo E</dt><dd>mocny atak</dd>
           <dt>Przytrzymanie</dt><dd>miecz w górze, cios po puszczeniu</dd>
           <dt>Prawy przycisk</dt><dd>blok, przerywa też zamach</dd>
+          <dt>F</dt><dd>rozmowa z kowalem</dd>
           <dt>Tab</dt><dd>wyniki</dd>
         </dl>
       </section>
@@ -103,6 +104,12 @@
         <tbody></tbody>
       </table>
     </div>
+    <div id="weapons" role="dialog" aria-labelledby="weapons-title" hidden>
+      <h2 id="weapons-title">Wybierz broń</h2>
+      <div id="weapon-list"></div>
+      <button id="weapons-close" type="button">Zamknij (Esc)</button>
+    </div>
+    <div id="prompt" role="status" hidden></div>
     <div id="toasts" role="status"></div>
     <div id="hint" role="status">Wczytywanie wyspy…</div>
     <script type="module" src="/src/main.js"></script>

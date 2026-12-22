@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { attackOf, createFighter, swingClipTime } from './combat.js';
 import { CAMERA, JUMP, PLAYER, SPAWN } from './config.js';
-import { clearDistance, heightAt, moveWithCollisions, shorePoint } from './world.js';
+import { clearDistance, heightAt, insideSolid, moveWithCollisions, shorePoint } from './world.js';
 
 const { clamp, damp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -154,7 +154,9 @@ export function createPlayer(viking, camera, canvas, events) {
   function updateHeight(dt) {
     const ground = heightAt(pos.x, pos.z);
     if (!grounded) {
-      pos.y += riseSpeed * dt - (JUMP.gravity * dt * dt) / 2;
+      const rise = riseSpeed * dt - (JUMP.gravity * dt * dt) / 2;
+      if (rise > 0 && insideSolid(pos.x, pos.y + rise + JUMP.headRoom, pos.z, 0.1)) riseSpeed = 0; // głowa pod dachem
+      else pos.y += rise;
       riseSpeed -= JUMP.gravity * dt;
       if (pos.y > ground) return;
       grounded = true;

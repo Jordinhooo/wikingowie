@@ -79,7 +79,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await put(bob, 0, -5, 0);
   await anna.waitForTimeout(400);
   const recording = anna.evaluate(() => new Promise((done) => {
-    const foot = __game.scene.getObjectsByProperty('name', 'footL').find((f) => { let o = f; while (o.parent) { if (o === __game.viking.root) return false; o = o.parent; } return true; });
+    const foot = __game.scene.getObjectsByProperty('name', 'footL').find((f) => { let o = f; while (o.parent) { if (o === __game.viking.root || o === __game.smith.root) return false; o = o.parent; } return true; });
     const rows = [], begin = performance.now();
     const tick = () => {
       const [p] = __game.remotes.positions();

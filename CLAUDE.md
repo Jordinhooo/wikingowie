@@ -26,7 +26,8 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
-`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki).
+`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki),
+`smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele broni). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -55,8 +56,17 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   ślizgał się wzdłuż ściany. Dno przy ścianie ok. 0,6 m pod wodą, gracz brodzi, nie pływa. Odrzut też nie może wypchnąć za ścianę.
 - Ok. 70 drzew (sosny i liściaste) i ok. 20 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
 - Na środku polana o promieniu 10 m bez drzew. Kolizje: gracz to koło 0,4 m, drzewa i kamienie to koła, wypychanie po okręgu.
+- Chatka kowala stoi na skraju polany (`SMITHY`): teren pod nią jest równy, a drzewa trzymają się z daleka.
+- Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
+  Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. `insideSolid()` mówi, czy punkt w czymś leży.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
 - Światło: `HemisphereLight` + ciepłe `DirectionalLight` z cieniem podążającym za graczem, lekka mgła w kolorze nieba.
+
+## Smiðr
+
+- Stary kowal na szkielecie z `viking.glb`, stoi przy kowadle i uderza w nie seriami. Nie jest graczem: nie da się go zranić ani trafić.
+- W odległości 2,5 m pojawia się „F: wybierz broń”. F otwiera okno z 4 broniami, Esc zamyka. Otwarte okno puszcza mysz, ale nie włącza pauzy.
+- Broń z `ready: false` widać w oknie, ale nie da się jej jeszcze wybrać.
 
 ## Menu
 
@@ -138,7 +148,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, menu, walka), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.

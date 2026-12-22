@@ -2,7 +2,7 @@
 // Kształt mapy zależy tylko od WORLD.seed, więc każdy gracz widzi i omija to samo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, WORLD } from './config.js';
+import { OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, SMITHY, WORLD } from './config.js';
 import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -37,7 +37,8 @@ function shapeHeight(x, z) {
   const bumps = smoothstep(0.7 * noise(x / 13, z / 13) + 0.3 * noise(x / 6 + 20, z / 6 + 20), 0.25, 0.75);
   const hills = WORLD.hillHeight * bumps * smoothstep(inland, 4, 14);
   const outsideClearing = smoothstep(r, WORLD.clearingRadius - 3, WORLD.clearingRadius + 4);
-  return lerp(WORLD.clearingHeight, beach + hills, outsideClearing);
+  const outsideSmithy = smoothstep(Math.hypot(x - SMITHY.x, z - SMITHY.z), SMITHY.flatRadius, SMITHY.blendRadius);
+  return lerp(WORLD.clearingHeight, beach + hills, outsideClearing * outsideSmithy);
 }
 
 // Teren to siatka trójkątów równobocznych. Punkt (i, j) leży w x = (i + j/2) * cell, z = j * ROW.
@@ -84,6 +85,7 @@ function placeObstacles() {
       const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance, radius = spec.radius * scale;
       if (distance < WORLD.clearingRadius + radius) continue;
       if (distance > shoreRadiusAt(angle) - spec.shoreGap) continue;
+      if (Math.hypot(x - SMITHY.x, z - SMITHY.z) < SMITHY.treeRadius + radius) continue;
       if (placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + radius + WORLD.minGap)) continue;
       placed.push({ kind, variant, x, z, scale, turn, radius, top: heightAt(x, z) + spec.top * scale });
       left--;
@@ -112,10 +114,41 @@ export function surfaceAt(x, z) {
 
 // ---------- kolizje ----------
 
+// Oprócz drzew i kamieni: budynki i postacie niezależne, które dopisują się same.
+// circles: { x, z, radius, top }, boxes: { x, z, halfX, halfZ, sin, cos, bottom, top } obrócone wokół pionu,
+// covers: (x, y, z, margin) => boolean, czyli dachy: zatrzymują kamerę, ale nie gracza
+const solids = { circles: [...obstacles], boxes: [], covers: [] };
+
+export function addSolids({ circles = [], boxes = [], covers = [] }) {
+  solids.circles.push(...circles);
+  solids.boxes.push(...boxes);
+  solids.covers.push(...covers);
+}
+
+const intoBox = (b, x, z) => ({ x: (x - b.x) * b.cos - (z - b.z) * b.sin, z: (x - b.x) * b.sin + (z - b.z) * b.cos });
+
+// Wypycha koło gracza z prostokąta najkrótszą drogą. Zwraca true, gdy się stykały.
+function leaveBox(b, pos) {
+  const local = intoBox(b, pos.x, pos.z), r = PLAYER.radius;
+  if (Math.abs(local.x) >= b.halfX + r || Math.abs(local.z) >= b.halfZ + r) return false;
+  const nearX = clamp(local.x, -b.halfX, b.halfX), nearZ = clamp(local.z, -b.halfZ, b.halfZ);
+  const dx = local.x - nearX, dz = local.z - nearZ, d = Math.hypot(dx, dz);
+  if (d >= r) return false;
+  if (d > 0) {
+    local.x = nearX + (dx / d) * r;
+    local.z = nearZ + (dz / d) * r;
+  } else if (b.halfX - Math.abs(local.x) < b.halfZ - Math.abs(local.z)) local.x = (Math.sign(local.x) || 1) * (b.halfX + r);
+  else local.z = (Math.sign(local.z) || 1) * (b.halfZ + r);
+  pos.x = b.x + local.x * b.cos + local.z * b.sin;
+  pos.z = b.z - local.x * b.sin + local.z * b.cos;
+  return true;
+}
+
 function resolveCollisions(pos) {
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     let touched = false;
-    for (const o of obstacles) {
+    for (const b of solids.boxes) if (leaveBox(b, pos)) touched = true;
+    for (const o of solids.circles) {
       const dx = pos.x - o.x, dz = pos.z - o.z, min = o.radius + PLAYER.radius;
       if (Math.abs(dx) >= min || Math.abs(dz) >= min) continue;
       const d = Math.hypot(dx, dz);
@@ -143,14 +176,22 @@ export function moveWithCollisions(pos, dx, dz) {
   }
 }
 
-// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim wejdzie w drzewo lub kamień.
+// Czy punkt leży w drzewie, kamieniu, ścianie albo dachu, z zapasem `margin`.
+export function insideSolid(x, y, z, margin = 0) {
+  for (const o of solids.circles) if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return true;
+  for (const b of solids.boxes) {
+    if (y > b.top + margin || y < b.bottom - margin) continue;
+    const local = intoBox(b, x, z);
+    if (Math.abs(local.x) < b.halfX + margin && Math.abs(local.z) < b.halfZ + margin) return true;
+  }
+  return solids.covers.some((cover) => cover(x, y, z, margin));
+}
+
+// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie.
 export function clearDistance(from, dir, max) {
   const step = 0.1, margin = 0.15;
-  for (let d = step; d <= max; d += step) {
-    const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
-    for (const o of obstacles)
-      if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return d - step;
-  }
+  for (let d = step; d <= max; d += step)
+    if (insideSolid(from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d, margin)) return d - step;
   return max;
 }
 
