@@ -78,9 +78,9 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     await b.evaluate(([x, z, yaw, block]) => { const { player } = __game; player.blockHeld = block; player.fighter.health = player.fighter.stamina = 100; player.placeAt(x, z, yaw); }, [...to, yaw + Math.PI + turn, block]);
     await a.evaluate(([x, z, yaw]) => { const { player } = __game; player.cancelAttack(); player.fighter.stamina = 100; player.placeAt(x, z, yaw); __game.sound.log.length = 0; }, [...from, yaw]);
     await a.waitForTimeout(550);
-    await a.evaluate(([to, power]) => {
-      const { player, world } = __game, { pos, view } = player, distance = Math.hypot(to[0] - pos.x, to[1] - pos.z), speed = 25 + 20 * power;
-      const y = world.heightAt(...to) + 1.1 + 5 * (distance / speed) ** 2;
+    await a.evaluate(([to]) => {
+      const { player, world } = __game, { pos, view } = player, { heightAt } = world;
+      const y = heightAt(...to) + 1.1;
       for (let i = 0; i < 12; i++) { // środek ekranu to prosta przez punkt nad prawym ramieniem
         const px = pos.x - Math.cos(view.yaw) * 0.6, pz = pos.z + Math.sin(view.yaw) * 0.6;
         view.yaw = Math.atan2(to[0] - px, to[1] - pz);
@@ -166,13 +166,13 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
   }
 
   const { x: hx, z: hz, yaw } = SMITHY, spot = (x, z) => [hx + x * Math.cos(yaw) + z * Math.sin(yaw), hz - x * Math.sin(yaw) + z * Math.cos(yaw)];
-  await setUp(spot(-6, 0.9), spot(-1.4, 0.9));
+  await setUp(spot(-6, 0.3), spot(-0.8, 0.3));
   await fire(1100);
   await a.waitForTimeout(600);
   const wall = await count(a);
   check('strzał przez ścianę chatki', (await health()) === 100 && wall.length === 1 && wall[0].stuck, 'strzała tkwi w balach');
   await a.screenshot({ path: `${shots}luk-sciana.png` });
-  await setUp(spot(-1.3, 7), spot(-1.3, 0.9));
+  await setUp(spot(-0.8, 7), spot(-0.8, 0.6));
   await fire(1100);
   await a.waitForTimeout(700);
   check('strzał przez otwarty front trafia', (await health()) === 75);

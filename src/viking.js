@@ -137,7 +137,7 @@ export function createViking(teamHex) {
   const approach = (value, target, step) => value + clamp(target - value, -step, step);
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
-  let air = 0, landLeft = 0, wasAirborne = false;
+  let air = 0, landLeft = 0, wasAirborne = false, wasRolling = false;
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
   const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
   held.castShadow = held.receiveShadow = true;
@@ -251,7 +251,7 @@ export function createViking(teamHex) {
     reach(armR, forearmR, handR, goal.addScaledVector(edge, -arms.gap), point.set(-0.8, 0.1, -0.5).applyQuaternion(rootTurn), weight);
   }
 
-  const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land', siła 0-1)
+  const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land' | 'roll', siła 0-1)
 
   function setWeights(moving, running) {
     const still = 1 - moving, calm = 1 - strike, free = calm * (1 - guard);
@@ -287,6 +287,20 @@ export function createViking(teamHex) {
     hips.position.y -= 2 * boneLength * (1 - Math.cos(bend));
   }
 
+  // Zwija ciało w kłębek. Zwraca, jak bardzo jest zwinięte (0-1).
+  function poseRoll(roll) {
+    if (roll !== null && !wasRolling) listeners.onMove?.('roll', 1);
+    wasRolling = roll !== null;
+    if (roll === null) return 0;
+    const { thigh, shin, curl } = ANIMATION.roll, tuck = Math.min(1, 2.4 * Math.sin(Math.PI * roll));
+    for (const [leg, lowerLeg] of [[legL, shinL], [legR, shinR]]) {
+      leg.quaternion.slerp(turn.setFromAxisAngle(SIDE, thigh), tuck);
+      lowerLeg.quaternion.slerp(turn.setFromAxisAngle(SIDE, shin), tuck);
+    }
+    for (const bone of [spine, chest, head]) bone.quaternion.premultiply(turn.setFromAxisAngle(SIDE, curl * tuck));
+    return tuck;
+  }
+
   return {
     root,
     listeners,
@@ -314,7 +328,7 @@ export function createViking(teamHex) {
     },
     // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo),
     // swing: chwila klipu Attack albo null, heavy: czy to mocny cios. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
-    update(dt, { speed = 0, moveAngle = 0, swing = null, heavy = false, blocking = false, stunned = false, dead = false, airborne = false, isProtected = false } = {}) {
+    update(dt, { speed = 0, moveAngle = 0, swing = null, heavy = false, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false } = {}) {
       time += dt;
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.blendTime, dt);
@@ -335,7 +349,7 @@ export function createViking(teamHex) {
       const lastPhase = phase;
       phase = (phase + (backwards ? -1 : 1) * (shownSpeed / stride) * dt + 1) % 1;
       // Stopy dotykają ziemi na początku i w połowie cyklu.
-      if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !dead)
+      if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !dead && roll === null)
         listeners.onMove?.('step', clamp(shownSpeed / PLAYER.runSpeed, 0.4, 1));
       for (const layer of [lower, upper]) {
         layer.walk.time = phase * layer.walk.getClip().duration;
@@ -349,7 +363,8 @@ export function createViking(teamHex) {
       mixer.update(dt);
       bones.forEach((bone, i) => clean[i].copy(bone.quaternion));
       cleanHips.copy(hips.position);
-      poseJump(dt, airborne && !dead);
+      poseJump(dt, airborne && !dead && roll === null);
+      const tuck = poseRoll(dead ? null : roll);
       hips.quaternion.premultiply(turn.setFromAxisAngle(UP, legTurn));
       spine.quaternion.premultiply(turn.setFromAxisAngle(UP, -legTurn / 2));
       chest.quaternion.premultiply(turn);
@@ -366,7 +381,15 @@ export function createViking(teamHex) {
       fall = dead ? Math.min(1, fall + dt / ANIMATION.fallTime) : 0;
       root.rotation.x = -(Math.PI / 2) * fall * fall;
       root.position.y += ANIMATION.lieHeight * fall * fall;
-      if (tag) tag.sprite.visible = !dead;
+      if (roll !== null && !dead) { // pełny obrót wokół środka ciała, a nie wokół stóp
+        const { center, low, lift } = ANIMATION.roll, angle = 2 * Math.PI * roll * roll * (3 - 2 * roll), yaw = root.rotation.y;
+        const at = roll * (lift.length - 1), i = Math.min(lift.length - 2, Math.floor(at)); // zwinięte ciało nie jest kołem, lift trzyma je tuż nad ziemią
+        root.rotation.x = angle;
+        root.position.y += lerp(center, low, tuck) - center * Math.cos(angle) + lerp(lift[i], lift[i + 1], at - i);
+        root.position.x -= center * Math.sin(angle) * Math.sin(yaw);
+        root.position.z -= center * Math.sin(angle) * Math.cos(yaw);
+      }
+      if (tag) tag.sprite.visible = !dead && roll === null;
       const shown = !isProtected || Math.floor(time / ANIMATION.blinkTime) % 2 === 0;
       for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh);
       held.visible = shown;

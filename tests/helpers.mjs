@@ -21,7 +21,9 @@ export async function runTest(port, run) {
     if (!ok) failed++;
     console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${detail === '' ? '' : `: ${detail}`}`);
   };
-  const watch = (page) => {
+  // Chrome bez okna potrafi paść, gdy dwie karty naraz wchodzą w pełny ekran, więc domyślnie go tu nie ma. Sprawdza go moves.mjs.
+  const watch = (page, { fullscreen = false } = {}) => {
+    if (!fullscreen) page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false })).catch(() => {});
     page.on('console', (m) => {
       if (m.type() !== 'error') return;
       if (m.text().startsWith('WebSocket connection to')) relayFailures.add(m.text().split("'")[1]);

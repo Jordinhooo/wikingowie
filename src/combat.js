@@ -1,8 +1,8 @@
 // Zasady walki: zamach i cios, blok, stamina, ogłuszenie, śmierć i sprawdzanie zdarzeń z sieci.
 // Bez grafiki i bez three, dzięki czemu testy liczą te zasady wprost.
-import { ANIMATION, COMBAT, JUMP, PLAYER, WEAPONS } from './config.js';
+import { ANIMATION, COMBAT, JUMP, PLAYER, ROLL, WEAPONS } from './config.js';
 
-export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5 };
+export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5, roll: 6 };
 export const PROTECTED = 8; // dodawane do pozy, gdy postać jest nietykalna
 
 export const attackOf = (heavy, weapon = 'sword') => WEAPONS[weapon].shot ?? WEAPONS[weapon][heavy ? 'heavy' : 'light'];
@@ -38,6 +38,8 @@ export function createFighter() {
   let blocking = false, stunLeft = 0, lockLeft = 0, deadLeft = 0, protectedLeft = 0;
   let sinceSpend = Infinity, sinceHurt = Infinity, pushX = 0, pushZ = 0;
 
+  let rollTime = null; // sekundy od początku przewrotu albo null
+
   const winding = () => swing?.phase === 'windup';
   const ownAttack = (heavy) => attackOf(heavy, weapon);
   const helpless = () => deadLeft > 0 || stunLeft > 0;
@@ -71,6 +73,8 @@ export function createFighter() {
       swing = null;
       weapon = key;
     },
+    // Postęp przewrotu 0-1 albo null
+    get roll() { return rollTime === null ? null : rollTime / ROLL.duration; },
     get swing() { return swing; },
     get winding() { return winding(); },
     get blocking() { return blocking; },
@@ -82,6 +86,7 @@ export function createFighter() {
       let pose = POSE.free;
       if (deadLeft > 0) pose = POSE.dead;
       else if (stunLeft > 0) pose = POSE.stunned;
+      else if (rollTime !== null) pose = POSE.roll;
       else if (blocking) pose = POSE.block;
       else if (winding()) pose = swing.heavy ? POSE.windupHeavy : POSE.windupLight;
       return pose + (protectedLeft > 0 ? PROTECTED : 0);
@@ -94,7 +99,7 @@ export function createFighter() {
 
     // Zaczyna zamach. Staminę pobiera dopiero cios. 'started', 'tired' (za mało staminy) albo 'busy'
     startWindup(heavy) {
-      if (helpless() || lockLeft > 0 || swing || (heavy && WEAPONS[weapon].shot)) return 'busy'; // łuk nie ma mocnego ataku
+      if (helpless() || lockLeft > 0 || rollTime !== null || swing || (heavy && WEAPONS[weapon].shot)) return 'busy'; // łuk nie ma mocnego ataku
       if (fighter.stamina < ownAttack(heavy).stamina) return 'tired';
       blocking = false;
       swing = { weapon, heavy, phase: 'windup', time: 0 };
@@ -110,10 +115,21 @@ export function createFighter() {
 
     // Skok w trakcie zamachu nie może zabrać staminy, której potrzebuje cios.
     startJump() {
-      if (helpless()) return 'busy';
+      if (helpless() || rollTime !== null) return 'busy';
       if (fighter.stamina < JUMP.stamina + (winding() ? ownAttack(swing.heavy).stamina : 0)) return 'tired';
       spend(JUMP.stamina);
       blocking = false;
+      return 'started';
+    },
+
+    // Przewrót przerywa zamach, ale nie cios, który już wyszedł.
+    startRoll() {
+      if (helpless() || rollTime !== null || swing?.phase === 'strike') return 'busy';
+      if (fighter.stamina < ROLL.stamina) return 'tired';
+      spend(ROLL.stamina);
+      swing = null;
+      blocking = false;
+      rollTime = 0;
       return 'started';
     },
 
@@ -133,6 +149,7 @@ export function createFighter() {
       lockLeft = Math.max(0, lockLeft - dt);
       sinceSpend += dt;
       sinceHurt += dt;
+      if (rollTime !== null && (rollTime += dt) >= ROLL.duration - 1e-9) rollTime = null;
 
       if (swing) {
         const { heavy } = swing, attack = ownAttack(heavy);
@@ -152,7 +169,7 @@ export function createFighter() {
         }
       }
 
-      blocking = block && grounded && !swing && stunLeft === 0 && !WEAPONS[weapon].shot;
+      blocking = block && grounded && !swing && rollTime === null && stunLeft === 0 && !WEAPONS[weapon].shot;
       if (!winding() && sinceSpend > COMBAT.staminaDelay)
         fighter.stamina = Math.min(PLAYER.stamina, fighter.stamina + (blocking ? COMBAT.staminaRegenBlocking : COMBAT.staminaRegen) * dt);
       if (sinceHurt > COMBAT.healthDelay) fighter.health = Math.min(PLAYER.health, fighter.health + COMBAT.healthRegen * dt);
@@ -162,7 +179,7 @@ export function createFighter() {
     // (dx, dz): kierunek od atakującego do nas, yaw: dokąd patrzymy, by: broń atakującego, power: siła strzału z łuku.
     // Zwraca null, gdy cios nic nie robi.
     takeHit(heavy, dx, dz, yaw, by = 'sword', power = 0) {
-      if (deadLeft > 0 || protectedLeft > 0) return null;
+      if (deadLeft > 0 || protectedLeft > 0 || (rollTime !== null && rollTime < ROLL.safeTime)) return null;
       const attack = attackOf(heavy, by), { shield, blockPass } = WEAPONS[weapon];
       const covered = blocking && -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) >= Math.cos(COMBAT.blockArc / 2);
       const strength = attack.ranged ? Math.round(byPower(attack.damage, power)) : attack.damage;
@@ -182,6 +199,7 @@ export function createFighter() {
         stunLeft = 0;
       }
       if (broken || killed) {
+        rollTime = null;
         swing = null;
         blocking = false;
       }

@@ -80,6 +80,8 @@ await runTest(5240, async ({ browser, url, check, watch }) => {
         }
       }
     }, [radius, surface.toLowerCase()]);
+    const near = await a.evaluate(() => [__game.player.pos.x * 0.8 + 3, __game.player.pos.z * 0.8 + 3]);
+    await place(b, ...near, 0); // dalej niż 45 m kroków nie słychać
     await a.waitForTimeout(300);
     await clear();
     await a.evaluate(() => __game.player.keys.add('KeyW'));
@@ -136,6 +138,7 @@ await runTest(5240, async ({ browser, url, check, watch }) => {
   await a.evaluate(() => { document.exitPointerLock(); __game.ui.showPause(); });
   await a.locator('#volume').fill('30');
   await a.locator('#muted').check();
+  a.once('dialog', (dialog) => dialog.accept()); // pytanie przed zamknięciem gry
   await a.reload();
   await a.waitForFunction(() => window.__game);
   check('głośność zapamiętana', (await a.inputValue('#volume')) === '30' && (await a.isChecked('#muted')) && (await a.evaluate(() => __game.sound.settings.volume)) === 0.3);

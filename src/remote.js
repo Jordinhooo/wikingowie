@@ -1,11 +1,11 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
-import { JUMP, NETWORK, PLAYER, WORLD } from './config.js';
+import { JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
-import { heightAt } from './world.js';
+import { heightAt, supportAt } from './world.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -29,7 +29,7 @@ export function parseState(data) {
   if (!Array.isArray(data) || data.length !== 11 || !data.every((v) => Number.isFinite(v))) return null;
   const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] = data;
   if (Math.hypot(x, z) > WORLD.wallRadius + 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
-  if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.windupHeavy) return null;
+  if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.roll) return null;
   if (lift < 0 || lift > NETWORK.maxHeight) return null;
   if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;
   return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift };
@@ -41,7 +41,7 @@ export function createRemotes(scene, events) {
 
   function entry(id) {
     if (!players.has(id))
-      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, dead: false, x: 0, y: 0, z: 0 });
+      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, roll: null, dead: false, x: 0, y: 0, z: 0 });
     return players.get(id);
   }
 
@@ -83,6 +83,13 @@ export function createRemotes(scene, events) {
     if (winding && !p.swing) p.swing = { weapon: profileOf(p).weapon, heavy: pose === POSE.windupHeavy, phase: 'windup', time: Infinity };
   }
 
+  // Przewrót zaczyna się w tej samej chwili, w której postać zaczyna się na naszym ekranie przesuwać.
+  function updateRoll(p, dt, state, yaw) {
+    if (state.pose !== POSE.roll) return void (p.roll = null);
+    if (!p.roll) p.roll = { time: 0, yaw: Math.hypot(state.vx, state.vz) > 0.5 ? Math.atan2(state.vx, state.vz) : yaw };
+    p.roll.time = Math.min(ROLL.duration, p.roll.time + dt);
+  }
+
   function setSwing(id, swing) {
     const p = players.get(id);
     if (!p?.viking) return;
@@ -113,16 +120,18 @@ export function createRemotes(scene, events) {
       lift = Math.max(0, lift - (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
     }
     const wasDead = p.dead;
-    Object.assign(p, { x, y: heightAt(x, z) + lift, z, dead: a.pose === POSE.dead });
+    const y = heightAt(x, z) + lift, airborne = y - supportAt(x, z, y).height > 0.04;
+    Object.assign(p, { x, y, z, dead: a.pose === POSE.dead });
     if (wasDead && !p.dead) events.onRespawn(p);
     updateSwing(p, dt, now, a.pose);
+    updateRoll(p, dt, a, yaw);
     viking.root.position.set(p.x, p.y, p.z);
-    viking.root.rotation.y = yaw;
+    viking.root.rotation.y = p.roll?.yaw ?? yaw;
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
       moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
       swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy),
-      blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, airborne: lift > 0.02, isProtected: a.isProtected,
+      blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, roll: p.roll && p.roll.time / ROLL.duration, airborne, isProtected: a.isProtected,
     });
     viking.setHealth(a.hp);
     viking.fitName(camera.position.distanceTo(viking.root.position));
@@ -176,7 +185,7 @@ export function createRemotes(scene, events) {
     },
 
     // Postacie tak, jak je teraz widać na ekranie.
-    positions: () => visible().map(({ id, x, y, z, dead, swing }) => ({ id, x, y, z, dead, swing })),
+    positions: () => visible().map(({ id, x, y, z, dead, swing, roll }) => ({ id, x, y, z, dead, swing, roll })),
     profiles: () => visible().map(profileOf),
     weaponOf: (id) => profileOf(players.get(id)).weapon,
     nameOf: (id) => profileOf(players.get(id)).name,

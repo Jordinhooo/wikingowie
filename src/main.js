@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { createArrows } from './arrows.js';
 import { aim, attackOf, byPower, drawPower, parseEvent } from './combat.js';
-import { ARROW, CAMERA, MENU_VIEW, NETWORK, SMITH, SPAWN, WEAPONS } from './config.js';
+import { ARROW, CAMERA, LIGHT, MENU_VIEW, NETWORK, SMITH, SPAWN, WEAPONS } from './config.js';
+import { createKeyGuard } from './keyguard.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
 import { createSmith } from './npc.js';
@@ -25,6 +26,8 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.toneMapping = THREE.NeutralToneMapping; // ścisza najjaśniejsze miejsca, a nie zmienia barw
+  renderer.toneMappingExposure = LIGHT.exposure;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 400);
@@ -36,6 +39,7 @@ async function start() {
   let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
   let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
+  const keyGuard = createKeyGuard(() => session !== null);
   const sound = createSound();
   const smithy = createSmithy(scene);
   const smith = createSmith(scene, { onStrike: (place) => { if (session) sound.play('anvil', place); } });
@@ -198,7 +202,7 @@ async function start() {
   // Punkt pod celownikiem: pierwsza przeszkoda, gracz albo miejsce daleko przed nami.
   function aimPoint() {
     const look = camera.getWorldDirection(new THREE.Vector3()), point = new THREE.Vector3(), targets = alive();
-    const start = camera.position.distanceTo(player.pos) + 0.5; // pomija to, co jest między kamerą a nami
+    const start = player.cameraDistance + 0.1; // pomija to, co jest między kamerą a nami
     for (let d = start; d < ARROW.aimRange; d += 0.2) {
       const { x, y, z } = point.copy(camera.position).addScaledVector(look, d);
       if (world.arrowBlocked(x, y, z)) break;
@@ -207,11 +211,21 @@ async function start() {
     return point;
   }
 
-  // Strzała rusza od klatki piersiowej w stronę celownika i dalej opada, więc z daleka trzeba celować wyżej.
+  // Kierunek strzału, przy którym opadająca strzała przejdzie przez cel. Gdy cel jest za daleko dla tej prędkości,
+  // strzela się pod kątem, który daje najdalszy lot w tę stronę.
+  function aimedDirection(to, speed) {
+    const flat = Math.hypot(to.x, to.z), g = ARROW.gravity, v2 = speed * speed;
+    if (flat < 0.05) return to.normalize();
+    const root = v2 * v2 - g * (g * flat * flat + 2 * to.y * v2);
+    const angle = root >= 0 ? Math.atan2(v2 - Math.sqrt(root), g * flat) : Math.PI / 4 + Math.atan2(to.y, flat) / 2;
+    return to.set((to.x / flat) * Math.cos(angle), Math.sin(angle), (to.z / flat) * Math.cos(angle));
+  }
+
+  // Strzała rusza od klatki piersiowej i leci łukiem do punktu pod celownikiem.
   function shoot(power) {
     if (!session) return;
-    const { x, y, z } = player.pos, from = new THREE.Vector3(x, y + ARROW.startHeight, z), direction = aimPoint().sub(from).normalize();
-    const speed = byPower(WEAPONS.bow.shot.speed, power), round = (v) => Math.round(v * 1000) / 1000, n = ++session.arrowCount;
+    const { x, y, z } = player.pos, from = new THREE.Vector3(x, y + ARROW.startHeight, z);
+    const speed = byPower(WEAPONS.bow.shot.speed, power), direction = aimedDirection(aimPoint().sub(from), speed), round = (v) => Math.round(v * 1000) / 1000, n = ++session.arrowCount;
     const shot = { n, x: round(from.x), y: round(from.y), z: round(from.z), vx: round(direction.x * speed), vy: round(direction.y * speed), vz: round(direction.z * speed) };
     arrows.spawn({ ...shot, key: `ja:${n}`, number: n, mine: true });
     session.net.sendEvent({ t: 'shot', ...shot });
@@ -300,7 +314,9 @@ async function start() {
     const { fighter } = player;
     ui.setVitals(session ? fighter : null);
     const { swing } = fighter, draw = swing?.phase === 'windup' ? drawPower(swing.time) : 0;
-    ui.setCrosshair(session && fighter.weapon === 'bow' && !fighter.dead && !ui.menuOpen && !ui.weaponsOpen ? draw : null);
+    const playing = Boolean(session) && !ui.menuOpen && !ui.weaponsOpen;
+    ui.setCrosshair(playing, fighter.weapon === 'bow' && !fighter.dead ? draw : null);
+    ui.setWalking(playing && player.walking);
     ui.setDeath(session && fighter.dead ? { killer: session.killer, seconds: Math.ceil(fighter.deadLeft) } : null);
     ui.setScores(session && scoresHeld && !ui.menuOpen
       ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores()] : null);
@@ -344,19 +360,29 @@ async function start() {
     ui.hideMenu();
     frameMenu();
     player.setActive(true);
-    player.lockMouse();
+    grabInput();
   }
+
+  // Najpierw mysz, potem pełny ekran: pełny ekran zużywa kliknięcie, którego potrzebuje złapanie myszy.
+  function grabInput() {
+    player.lockMouse();
+    keyGuard.engage().then(() => ui.setCtrlWorks(keyGuard.ctrlWorks));
+  }
+  canvas.addEventListener('click', () => { if (session && !ui.menuOpen && !ui.weaponsOpen) grabInput(); });
+  // Esc w pełnym ekranie zabiera przeglądarka, więc okno z bronią zamyka się razem z nim.
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) closeWeapons(); });
 
   function pause() {
     player.setActive(false);
+    ui.setCtrlWorks(keyGuard.ctrlWorks);
     ui.showPause();
   }
 
   function updateHint() {
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
-    else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Na daleki cel mierz trochę wyżej.');
-    else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, przytrzymaj, żeby czekać z ciosem. Prawy przycisk: blok, spacja: skok, Esc: menu');
+    else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała doleci tam, gdzie wskazuje kropka.');
+    else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, scroll lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
     else ui.setHint('');
   }
 
@@ -439,11 +465,12 @@ async function start() {
   };
   addEventListener('resize', resize);
   ui.onPanelResize(frameMenu);
+  ui.setCtrlWorks(keyGuard.ctrlWorks);
   ui.showHome(takeMessage());
   resize();
 
   const game = {
-    player, viking, remotes, arrows, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, arrows, keyGuard, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

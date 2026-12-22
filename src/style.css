@@ -41,7 +41,7 @@ input:not([type="radio"], [type="range"], [type="checkbox"]) {
   width: 100%; min-width: 0; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel-raised); color: var(--text); font: inherit; font-weight: 400;
 }
-#sound { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+#menu > #sound { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 #sound .row { align-items: center; gap: 20px; }
 #volume { flex: 1; min-width: 0; height: 28px; accent-color: var(--gold); }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
@@ -83,7 +83,7 @@ button.primary:hover { background: #ecbb45; }
 
 /* ---------- w trakcie gry ---------- */
 
-#hud, #hint, #prompt, .toast { background: rgb(29 37 43 / 0.85); border-radius: 6px; }
+#hud, #hint, #prompt, #walking, .toast { background: rgb(29 37 43 / 0.85); border-radius: 6px; }
 #hud { position: fixed; left: 16px; top: 16px; padding: 6px 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; }
 #menu:not([hidden]) ~ #hud { display: none; }
 
@@ -96,7 +96,7 @@ button.primary:hover { background: #ecbb45; }
 #stamina b { font-size: 12px; line-height: 18px; }
 
 #crosshair { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8); pointer-events: none; }
-#crosshair::after {
+#crosshair.bow::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: var(--ring); height: var(--ring); transform: translate(-50%, -50%);
   border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 26 32 / 0.6), inset 0 0 0 1px rgb(20 26 32 / 0.6);
 }
@@ -113,6 +113,7 @@ button.primary:hover { background: #ecbb45; }
 #scores :is(th, td):first-child { padding-left: 0; min-width: 190px; text-align: left; }
 #scores .me { font-weight: 700; }
 #scores i { display: inline-block; width: 12px; height: 12px; margin-right: 10px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.35); }
+#walking { position: fixed; left: calc(50% + min(180px, 50vw - 16px) + 12px); bottom: 32px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
 #prompt { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); padding: 10px 20px; font-size: 18px; font-weight: 700; pointer-events: none; }
 
 #weapons {

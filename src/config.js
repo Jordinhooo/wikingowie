@@ -13,6 +13,9 @@ export const WORLD = {
   clearingRadius: 10, // polana bez drzew
   clearingHeight: 0.9,
   maxStep: 0.15, // najdłuższy ruch między sprawdzeniami kolizji
+  stepHeight: 0.12, // taki próg pokonuje się bez skoku
+  footRadius: 0.15, // o tyle środek stóp może wystawać poza krawędź skrzyni
+  slidePush: 0.1, // metry na krok: tak łagodnie odsuwa się ktoś, kto spada z krawędzi
   minGap: 1.4, // wolne przejście między przeszkodami
 };
 
@@ -20,7 +23,8 @@ export const WORLD = {
 export const OBSTACLES = {
   pine: { count: 42, radius: 0.9, top: 3.8, shoreGap: 5, sink: 0.12 },
   oak: { count: 28, radius: 0.8, top: 3.8, shoreGap: 5, sink: 0.12 },
-  rock: { count: 20, radius: 0.72, top: 0.75, shoreGap: 1.5, sink: 0.05 },
+  // stand: na kamieniu można stać. Promień, wysokość na środku i spadek ku krawędzi.
+  rock: { count: 20, radius: 0.72, top: 0.75, shoreGap: 1.5, sink: 0.05, stand: { radius: 0.62, height: 0.6, drop: 0.17 } },
 };
 export const OBSTACLE_VARIANTS = 3;
 export const OBSTACLE_SCALE = [0.8, 1.4];
@@ -30,26 +34,28 @@ export const SMITHY = {
   x: 8,
   z: -5.2,
   yaw: -0.994,
-  width: 5,
-  depth: 4,
+  width: 3,
+  depth: 3.5,
   seed: 51,
   flatRadius: 4.8, // tu teren jest równy, dalej łagodnie przechodzi w pagórki
   blendRadius: 8.5,
   treeRadius: 5, // bliżej środka chatki nie sięga żadne drzewo ani kamień
-  glow: 9, // jasność żaru
-  smoke: { puffs: 14, life: 7, rise: 4.5, drift: 2.2 },
+  glow: 6, // jasność żaru
+  smoke: { puffs: 14, life: 7, rise: 4, drift: 2 },
+  // Skrzynie obok chatki: miejsce, bok i obrót
+  crates: [{ x: 3, z: 1.1, size: 0.8, turn: 0.25 }, { x: 3.05, z: 0.1, size: 0.55, turn: -0.4 }, { x: -2.9, z: 0.7, size: 0.7, turn: 0.6 }],
 };
 
 // Smiðr. Miejsce liczone od środka chatki.
 export const SMITH = {
-  x: 0.42,
-  z: 0.12,
+  x: 0.3,
+  z: 0.25,
   turn: 0.3, // młot trzyma w prawej ręce, więc stoi lekko bokiem do kowadła
   radius: 0.4,
   tunic: '#5b4636',
   shoulders: 1.18,
   stoop: 0.16, // pochylenie nad kowadłem
-  tagHeight: 2.0,
+  tagHeight: 1.9,
   hits: 3, // tyle uderzeń, potem przerwa
   hitEvery: 1.1,
   hitAt: 0.7,
@@ -136,6 +142,14 @@ export const JUMP = {
   headRoom: 1.95, // na tej wysokości nad stopami skok zatrzymuje się na dachu
 };
 
+export const ROLL = {
+  distance: 3.5,
+  duration: 0.5,
+  safeTime: 0.3, // nietykalność od początku przewrotu
+  stamina: 25,
+  startSpeed: 1.5, // na początku szybciej niż średnio, pod koniec wolniej
+};
+
 export const COMBAT = {
   blockArc: 140 * DEGREES, // blok chroni tylko od przodu
   reachHeight: 1.5, // przy większej różnicy wysokości cios nie trafia
@@ -181,12 +195,13 @@ export const SOUND = {
   rolloff: 1.3,
   maxDistance: 45,
   maxVoices: 40,
-  waveNear: 0.35, // głośność fal na brzegu i w głębi wyspy
-  waveFar: 0.02,
+  waveNear: 0.1, // głośność fal na brzegu i w głębi wyspy
+  waveFar: 0.006,
   waveReach: 24,
+  reach: { anvil: 10 }, // te dźwięki cichną równomiernie i dalej w ogóle ich nie słychać
   loudness: {
     swingLight: 0.35, swingHeavy: 0.5, hurtLight: 0.8, hurtHeavy: 1, shield: 0.8, guardBreak: 1, death: 0.9, respawn: 0.4,
-    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, anvil: 0.45, bowShot: 0.55, arrowStick: 0.5,
+    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, roll: 0.4, anvil: 0.7, bowShot: 0.55, arrowStick: 0.5,
   },
 };
 
@@ -195,6 +210,19 @@ export const NAME_TAG = {
   size: 0.24, // wysokość napisu w metrach
   growFrom: 7, // od tej odległości napis rośnie, żeby dało się go przeczytać
   maxGrow: 3.5,
+};
+
+export const LIGHT = {
+  sun: 4.6,
+  sunColor: '#fff0d2',
+  sky: 1.7, // światło otoczenia
+  exposure: 0.92, // razem z tone mappingiem pilnuje, żeby jasne kolory się nie przepaliły
+  zenith: '#3f93d6',
+  horizon: '#bfe2f3',
+  fogNear: 110,
+  fogFar: 330,
+  shadowBlur: 0.4,
+  shadowHalf: 26, // połowa boku obszaru z cieniami
 };
 
 export const MENU_VIEW = {
@@ -215,10 +243,10 @@ export const CAMERA = {
   side: 0.6, // przesunięcie nad prawe ramię, żeby własna postać nie zasłaniała przeciwnika
   startPitch: 0.28,
   aimDistance: 2.6, // bliżej przy napinaniu łuku
-  minPitch: -0.45,
-  maxPitch: 1.1,
+  minPitch: -85 * DEGREES, // w górę
+  maxPitch: 85 * DEGREES, // w dół
   sensitivity: 0.0023, // radiany na piksel myszy
-  groundClearance: 0.4,
+  groundClearance: 0.25, // tyle nad ziemią i wodą kamera się zatrzymuje
   returnSpeed: 5, // powrót na pełną odległość po ominięciu drzewa (1/s)
 };
 
@@ -233,6 +261,9 @@ export const ANIMATION = {
   fallTime: 0.6, // przewrócenie na plecy
   lieHeight: 0.2, // żeby leżące ciało nie zapadało się w ziemię
   blinkTime: 0.12,
+  // Przewrót: zgięcie uda, łydki i tułowia w kłębku, wysokość środka ciała stojącego i zwiniętego
+  roll: { thigh: -2.0, shin: 2.2, curl: 0.65, center: 0.8, low: 0.42,
+    lift: [0, 0.06, 0.11, 0.48, 0.46, 0.1, -0.19, -0.26, -0.24, -0.05, 0] },
   // Skok: obroty uda i łydki w powietrzu (radiany), ugięcie kolan przy lądowaniu
   jump: { blendTime: 0.1, left: [-1.05, 1.45], right: [-0.4, 1.1], landTime: 0.24, landBend: 0.65, boneLength: 0.33 },
 };

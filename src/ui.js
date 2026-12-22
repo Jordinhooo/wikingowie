@@ -214,7 +214,18 @@ export function createUI(actions, { volume, muted }) {
     get panelSize() { return { width: menu.offsetWidth, height: menu.offsetHeight }; },
     onPanelResize: (handler) => new ResizeObserver(handler).observe(menu),
     showHome,
-    showPause: () => show('pause'),
+    showPause() {
+      $('#resume').after($('#sound')); // głośność od razu pod ręką, bez przewijania
+      show('pause');
+    },
+    // Czy przewrót z Ctrl jest bezpieczny, czy przeglądarka mogłaby przez Ctrl+W zamknąć grę.
+    setCtrlWorks(works) {
+      $('#roll-keys').textContent = works ? 'Ctrl albo C' : 'C';
+      for (const note of document.querySelectorAll('.ctrl-note')) note.hidden = works;
+    },
+    setWalking(walking) {
+      $('#walking').hidden = !walking;
+    },
     hideMenu: () => show(null),
     get weaponsOpen() { return !$('#weapons').hidden; },
     openWeapons(current) {
@@ -244,10 +255,11 @@ export function createUI(actions, { volume, muted }) {
         bar.lastElementChild.textContent = value;
       }
     },
-    // draw: napięcie łuku 0-1 albo null, gdy celownika ma nie być. Kółko zaciska się aż do pełnego napięcia.
-    setCrosshair(draw) {
+    // draw: napięcie łuku 0-1 albo null bez łuku. Kółko wokół kropki zaciska się aż do pełnego napięcia.
+    setCrosshair(visible, draw) {
       const cross = $('#crosshair');
-      cross.hidden = draw === null;
+      cross.hidden = !visible;
+      cross.classList.toggle('bow', draw !== null);
       if (draw === null) return;
       cross.style.setProperty('--ring', `${Math.round(44 - 26 * draw)}px`);
       cross.classList.toggle('full', draw === 1);

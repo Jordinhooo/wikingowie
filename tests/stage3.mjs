@@ -260,13 +260,14 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
     ['klawisz E', () => a.keyboard.down('KeyE'), () => a.keyboard.up('KeyE')],
   ]) {
     await reset();
+    const from = (await look(b)).z; // wracająca na start Anna może Bruna trochę przesunąć
     await down();
     await a.waitForTimeout(900);
     const waiting = (await look(b)).health;
     await up();
     await a.waitForTimeout(1100);
     bruno = await look(b);
-    check(`${name}: mocny atak po puszczeniu`, waiting === 100 && bruno.health === 65 && near(bruno.z - 1.5, 1.4, 0.05), `35 obrażeń, odrzut ${(bruno.z - 1.5).toFixed(2)} m`);
+    check(`${name}: mocny atak po puszczeniu`, waiting === 100 && bruno.health === 65 && near(from, 1.5, 0.15) && near(bruno.z - from, 1.4, 0.03), `35 obrażeń, odrzut ${(bruno.z - from).toFixed(2)} m z miejsca ${from.toFixed(2)}`);
   }
 
   // ---------- anulowanie ----------
@@ -364,8 +365,8 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
         if (i % 45 === 5) player.jump();
         player.update(1 / 60);
         wall = Math.max(wall, hyp(player.pos.x, player.pos.z));
-        for (const o of world.obstacles) tree = Math.max(tree, o.radius + 0.4 - hyp(player.pos.x - o.x, player.pos.z - o.z));
-        const ground = world.heightAt(player.pos.x, player.pos.z);
+        for (const o of world.obstacles) if (o.kind !== 'rock') tree = Math.max(tree, o.radius + 0.4 - hyp(player.pos.x - o.x, player.pos.z - o.z));
+        const ground = world.supportAt(player.pos.x, player.pos.z, player.pos.y).height; // także kamień pod stopami
         landing = Math.max(landing, player.grounded ? Math.abs(player.pos.y - ground) : ground - player.pos.y);
         highest = Math.max(highest, player.pos.y - ground);
       }

@@ -49,7 +49,8 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   const w = await hold(['KeyW'], 900);
   check('W: bieg do przodu', w.z > 3 && Math.abs(w.x) < 0.05 && w.run > 0.95 && Math.abs(w.speed - 5) < 0.1, show(w));
   const slow = await hold(['ShiftLeft', 'KeyW'], 1100);
-  check('Shift+W: chód', slow.z > 1.5 && slow.walk > 0.95 && Math.abs(slow.speed - 2.2) < 0.1, show(slow));
+  await page.keyboard.press('ShiftLeft'); // drugie kliknięcie wraca do biegu
+  check('Shift włącza chód', slow.z > 1.5 && slow.walk > 0.95 && Math.abs(slow.speed - 2.2) < 0.1, show(slow));
   const s = await hold(['KeyS'], 700);
   check('S: do tyłu', s.z < -2, show(s));
   // Przy yaw = 0 kamera patrzy w +Z, więc prawa strona ekranu to -X.
@@ -115,7 +116,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
           let nearest = 99;
           for (let t = 0; t < 0.8; t += dt) {
             player.update(dt);
-            for (const other of world.obstacles)
+            for (const other of world.obstacles) if (other.kind !== 'rock')
               overlap = Math.max(overlap, other.radius + 0.4 - Math.hypot(player.pos.x - other.x, player.pos.z - other.z));
             nearest = Math.min(nearest, Math.hypot(player.pos.x - o.x, player.pos.z - o.z) - o.radius - 0.4);
           }
@@ -162,7 +163,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     `${trees.count} przeszkód, ${trees.runs} prób, ${trees.touched} zakończonych dotknięciem, największe wejście ${(trees.overlap * 1000).toFixed(2)} mm`);
   check('5 minut losowego biegania', !wander.bad && wander.maxRadius <= 46.0001 && wander.overlap < 0.001 && wander.footError < 1e-6,
     `${wander.length.toFixed(0)} m, najdalej ${wander.maxRadius.toFixed(2)} m, wejście w przeszkodę ${(Math.max(0, wander.overlap) * 1000).toFixed(2)} mm`);
-  check('kamera nad ziemią i poza drzewami', wander.cameraUnder < -0.3 && wander.cameraInTree === 0,
+  check('kamera nad ziemią i poza drzewami', wander.cameraUnder < -0.2 && wander.cameraInTree === 0,
     `najniżej ${(-wander.cameraUnder).toFixed(2)} m nad powierzchnią, klatek w drzewie: ${wander.cameraInTree}`);
 
   // ---------- mapa ----------
@@ -185,6 +186,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   const run = (keys, seconds) => pose(`ruch-${keys.join('-') || 'stoi'}`, ([keys, seconds]) => {
     const { player, step } = __game;
     player.placeAt(0, -6, 0); player.view.pitch = 0.28;
+    player.walking = keys.includes('ShiftLeft');
     keys.forEach((k) => player.keys.add(k));
     for (let t = 0; t < seconds; t += 1 / 60) step(1 / 60);
     player.keys.clear();

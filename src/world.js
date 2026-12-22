@@ -2,11 +2,10 @@
 // Kształt mapy zależy tylko od WORLD.seed, więc każdy gracz widzi i omija to samo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, SMITHY, WORLD } from './config.js';
+import { CAMERA, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, SMITHY, WORLD } from './config.js';
 import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
-const SKY = '#bfdfea';
 
 // ---------- kształt terenu ----------
 
@@ -87,7 +86,11 @@ function placeObstacles() {
       if (distance > shoreRadiusAt(angle) - spec.shoreGap) continue;
       if (Math.hypot(x - SMITHY.x, z - SMITHY.z) < SMITHY.treeRadius + radius) continue;
       if (placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + radius + WORLD.minGap)) continue;
-      placed.push({ kind, variant, x, z, scale, turn, radius, top: heightAt(x, z) + spec.top * scale });
+      const ground = heightAt(x, z), { stand } = spec;
+      placed.push({
+        kind, variant, x, z, scale, turn, radius, top: ground + spec.top * scale,
+        stand: stand && { radius: stand.radius * scale, top: ground + stand.height * scale, drop: stand.drop * scale },
+      });
       left--;
     }
   }
@@ -115,7 +118,8 @@ export function surfaceAt(x, z) {
 // ---------- kolizje ----------
 
 // Oprócz drzew i kamieni: budynki i postacie niezależne, które dopisują się same.
-// circles: { x, z, radius, top }, boxes: { x, z, halfX, halfZ, sin, cos, bottom, top } obrócone wokół pionu,
+// circles: { x, z, radius, top, stand }, boxes: { x, z, halfX, halfZ, sin, cos, bottom, top, stand } obrócone wokół pionu.
+// stand: można na tym stanąć i przejść górą. Bez tego przedmiot zatrzymuje na każdej wysokości, jak pień albo ściana.
 // covers: (x, y, z, margin) => boolean, czyli dachy: zatrzymują kamerę, ale nie gracza
 const solids = { circles: [...obstacles], boxes: [], covers: [] };
 
@@ -144,19 +148,67 @@ function leaveBox(b, pos) {
   return true;
 }
 
-function resolveCollisions(pos) {
+// Czy stopy są nad przedmiotem. `pos` bez wysokości stoi na ziemi.
+const isOverBox = (b, pos) => Boolean(b.stand) && pos.y >= b.top - WORLD.stepHeight;
+const isOverCircle = (o, pos) => Boolean(o.stand) && pos.y >= o.stand.top - o.stand.drop - WORLD.stepHeight;
+
+// Na czym stoją stopy w tym miejscu: ziemia albo najwyższy przedmiot nie wyżej niż `y`.
+export function supportAt(x, z, y) {
+  const reach = y + WORLD.stepHeight;
+  let height = heightAt(x, z), object = null;
+  const offer = (top, thing) => { if (top <= reach && top > height) [height, object] = [top, thing]; };
+  for (const o of solids.circles) {
+    if (!o.stand) continue;
+    const d = Math.hypot(x - o.x, z - o.z) / o.stand.radius;
+    if (d < 1) offer(o.stand.top - o.stand.drop * d * d, o);
+  }
+  for (const b of solids.boxes) {
+    if (!b.stand) continue;
+    const local = intoBox(b, x, z), edge = WORLD.footRadius;
+    if (Math.abs(local.x) < b.halfX + edge && Math.abs(local.z) < b.halfZ + edge) offer(b.top, b);
+  }
+  return { height, object };
+}
+
+// Czy ktoś stoi obok przedmiotu za blisko, na przykład tuż po spadnięciu z jego krawędzi.
+export function overlapsObject(pos) {
+  const free = { x: pos.x, z: pos.z };
+  for (const b of solids.boxes) if (b.stand && !isOverBox(b, pos)) leaveBox(b, free);
+  for (const o of solids.circles) if (o.stand && !isOverCircle(o, pos)) leaveCircle(o, free);
+  return Math.hypot(free.x - pos.x, free.z - pos.z) > 0.01;
+}
+
+// Kto spada z krawędzi, zsuwa się z przedmiotu łagodnie zamiast odskoczyć w jednej klatce.
+function slideOff(pos) {
+  for (const thing of [...solids.boxes, ...solids.circles]) {
+    if (!thing.stand) continue;
+    const isBox = thing.halfX !== undefined;
+    if (isBox ? isOverBox(thing, pos) : isOverCircle(thing, pos)) continue;
+    const free = { x: pos.x, z: pos.z };
+    if (isBox) leaveBox(thing, free);
+    else leaveCircle(thing, free);
+    const dx = free.x - pos.x, dz = free.z - pos.z, share = Math.min(1, WORLD.slidePush / (Math.hypot(dx, dz) || 1));
+    pos.x += dx * share;
+    pos.z += dz * share;
+  }
+}
+
+function leaveCircle(o, pos) {
+  const dx = pos.x - o.x, dz = pos.z - o.z, min = o.radius + PLAYER.radius;
+  if (Math.abs(dx) >= min || Math.abs(dz) >= min) return false;
+  const d = Math.hypot(dx, dz);
+  if (d >= min) return false;
+  pos.x = o.x + (d > 0 ? dx / d : 1) * min;
+  pos.z = o.z + (d > 0 ? dz / d : 0) * min;
+  return true;
+}
+
+function resolveCollisions(pos, falling) {
+  if (falling) slideOff(pos);
   for (let pass = 0; pass < 4; pass++) {
     let touched = false;
-    for (const b of solids.boxes) if (leaveBox(b, pos)) touched = true;
-    for (const o of solids.circles) {
-      const dx = pos.x - o.x, dz = pos.z - o.z, min = o.radius + PLAYER.radius;
-      if (Math.abs(dx) >= min || Math.abs(dz) >= min) continue;
-      const d = Math.hypot(dx, dz);
-      if (d >= min) continue;
-      pos.x = o.x + (d > 0 ? dx / d : 1) * min;
-      pos.z = o.z + (d > 0 ? dz / d : 0) * min;
-      touched = true;
-    }
+    for (const b of solids.boxes) if (!(falling && b.stand) && !isOverBox(b, pos) && leaveBox(b, pos)) touched = true;
+    for (const o of solids.circles) if (!(falling && o.stand) && !isOverCircle(o, pos) && leaveCircle(o, pos)) touched = true;
     if (!touched) break;
   }
   const r = Math.hypot(pos.x, pos.z);
@@ -166,13 +218,13 @@ function resolveCollisions(pos) {
   }
 }
 
-// Przesuwa gracza krótkimi krokami, więc szybki ruch nie przeskoczy przez pień ani ścianę.
-export function moveWithCollisions(pos, dx, dz) {
+// Przesuwa gracza krótkimi krokami, więc szybki ruch nie przeskoczy przez pień ani ścianę. falling: czy właśnie spada albo dopiero co spadł.
+export function moveWithCollisions(pos, dx, dz, falling = false) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / WORLD.maxStep));
   for (let i = 0; i < steps; i++) {
     pos.x += dx / steps;
     pos.z += dz / steps;
-    resolveCollisions(pos);
+    resolveCollisions(pos, falling);
   }
 }
 
@@ -219,11 +271,20 @@ export function arrowBlocked(x, y, z) {
   return solids.covers.some((cover) => cover(x, y, z, -0.05));
 }
 
-// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie.
+// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie, także w ziemię i wodę.
 export function clearDistance(from, dir, max) {
   const step = 0.1, margin = 0.15;
-  for (let d = step; d <= max; d += step)
-    if (insideSolid(from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d, margin)) return d - step;
+  const blocked = (d) => {
+    const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
+    return y < Math.max(0, heightAt(x, z)) + CAMERA.groundClearance || insideSolid(x, y, z, margin);
+  };
+  for (let d = step; d < max + step; d += step) {
+    const far = Math.min(d, max);
+    if (!blocked(far)) continue;
+    let low = d - step, high = far; // dokładna granica, żeby kamera nie skakała co 10 cm
+    for (let i = 0; i < 5; i++) if (blocked((low + high) / 2)) high = (low + high) / 2; else low = (low + high) / 2;
+    return low;
+  }
   return max;
 }
 
@@ -315,14 +376,41 @@ function makeSeabed() {
   return mesh;
 }
 
-const SHADOW_HALF = 30, SHADOW_MAP = 2048, SHADOW_AHEAD = 12;
+const SHADOW_HALF = LIGHT.shadowHalf, SHADOW_MAP = 2048, SHADOW_AHEAD = 9;
+const SUN_OFFSET = new THREE.Vector3(-34, 46, 22);
+
+// Czyste niebo: przejście od horyzontu do zenitu, tarcza słońca i poświata wokół niej.
+function makeSky() {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { zenith: { value: new THREE.Color(LIGHT.zenith) }, horizon: { value: new THREE.Color(LIGHT.horizon) }, sun: { value: SUN_OFFSET.clone().normalize() } },
+    vertexShader: 'varying vec3 ray; void main() { ray = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 zenith, horizon, sun; varying vec3 ray;
+      void main() {
+        vec3 look = normalize(ray);
+        float close = max(0.0, dot(look, sun));
+        vec3 color = mix(horizon, zenith, pow(clamp(look.y, 0.0, 1.0), 0.55));
+        color += vec3(1.0, 0.82, 0.5) * (0.28 * pow(close, 60.0) + 0.3 * pow(close, 700.0));
+        color = mix(color, vec3(1.0, 0.97, 0.86), smoothstep(0.99915, 0.99935, close));
+        gl_FragColor = vec4(min(color, vec3(1.0)), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(350, 32, 20), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.onBeforeRender = (renderer, scene, camera) => mesh.position.setFromMatrixPosition(camera.matrixWorld);
+  return mesh;
+}
 
 function makeSun() {
-  const sun = new THREE.DirectionalLight('#ffe2b8', 2.6), offset = new THREE.Vector3(-34, 46, 22);
+  const sun = new THREE.DirectionalLight(LIGHT.sunColor, LIGHT.sun), offset = SUN_OFFSET;
   sun.castShadow = true;
   sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
   sun.shadow.normalBias = 0.04;
   sun.shadow.bias = -0.0004;
+  sun.shadow.radius = LIGHT.shadowBlur;
   Object.assign(sun.shadow.camera, {
     left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 1, far: 140,
   });
@@ -344,11 +432,10 @@ function makeSun() {
 }
 
 export function createWorld(scene) {
-  scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 45, 210);
+  scene.fog = new THREE.Fog(LIGHT.horizon, LIGHT.fogNear, LIGHT.fogFar);
   const water = makeWater(), { sun, follow } = makeSun();
-  scene.add(makeTerrain(), makeSeabed(), water.mesh, ...makeObstacleMeshes());
-  scene.add(new THREE.HemisphereLight('#dcefff', '#8a7a52', 1.7), sun, sun.target);
+  scene.add(makeSky(), makeTerrain(), makeSeabed(), water.mesh, ...makeObstacleMeshes());
+  scene.add(new THREE.HemisphereLight('#d6ebff', '#8a7a52', LIGHT.sky), sun, sun.target);
   return {
     update(time, playerPos, viewYaw) {
       water.update(time);

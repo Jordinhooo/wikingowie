@@ -29,21 +29,21 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
     const place = (x, z, turn) => player.placeAt(hx + x * cos + z * sin, hz - x * sin + z * cos, yaw + turn);
     let deepest = 0, inWall = 0, cameraIn = 0, cameraNear = 0, crossed = 0, entered = 0, runs = 0, frames = 0, seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const inside = ([x, z]) => Math.abs(x) < 2.5 && Math.abs(z) < 2;
+    const inside = ([x, z]) => Math.abs(x) < 1.5 && Math.abs(z) < 1.75;
     const step = (dt) => {
       const before = local(player.pos.x, player.pos.z);
       player.update(dt);
       const after = local(player.pos.x, player.pos.z), p = player.pos, c = camera.position;
       frames++;
       // Gdyby gracz w coś wchodził, ponowne sprawdzenie kolizji by go przesunęło.
-      const again = { x: p.x, z: p.z };
+      const again = { x: p.x, y: player.grounded && !player.sliding ? p.y : Infinity, z: p.z };
       world.moveWithCollisions(again, 0, 0);
       const depth = Math.hypot(again.x - p.x, again.z - p.z);
       if (depth > 0.01) inWall++;
       deepest = Math.max(deepest, depth);
       if (world.insideSolid(c.x, c.y, c.z, 0)) cameraIn++;
       if (world.insideSolid(c.x, c.y, c.z, 0.08)) cameraNear++;
-      if (inside(before) !== inside(after)) { if (after[1] > 1.4) entered++; else crossed++; }
+      if (inside(before) !== inside(after)) { if (after[1] > 1.2) entered++; else crossed++; }
     };
     for (const dt of [1 / 60, 0.1])
       for (let i = 0; i < 48; i++) { // szturm z każdej strony, też ze skokiem
@@ -56,7 +56,7 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
         runs++;
       }
     for (let round = 0; round < 6; round++) { // kręcenie się i rozglądanie w środku
-      place(-1, 1, Math.PI);
+      place(-0.85, 1, Math.PI);
       for (let i = 0; i < 1500; i++) {
         if (i % 25 === 0) {
           player.keys.clear();
@@ -65,13 +65,13 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
           player.view.pitch = random() * 1.2 - 0.15;
         }
         const [x, z] = local(player.pos.x, player.pos.z);
-        if (Math.abs(x) > 6 || Math.abs(z) > 6) place(-1, 1, Math.PI);
+        if (Math.abs(x) > 6 || Math.abs(z) > 6) place(-0.85, 1, Math.PI);
         step(1 / 60);
       }
       player.keys.clear();
     }
     for (let i = 0; i < 40; i++) { // mocny odrzut na ściany od środka
-      place(-1, 0.9, 0);
+      place(-0.85, 0.9, 0);
       player.fighter.health = 100;
       player.takeHit(true, Math.sin(i), Math.cos(i));
       for (let k = 0; k < 40; k++) step(1 / 60);
@@ -87,11 +87,11 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
   const site = await a.evaluate(({ hx, hz, yaw }) => {
     const { world } = __game, sin = Math.sin(yaw), cos = Math.cos(yaw);
     let gap = 99, low = 9, high = -9;
-    for (const o of world.obstacles) { // odległość korony od obrysu dachu 6 x 5 m
+    for (const o of world.obstacles) { // odległość korony od obrysu dachu 3,7 x 4,2 m
       const x = Math.abs((o.x - hx) * cos - (o.z - hz) * sin), z = Math.abs((o.x - hx) * sin + (o.z - hz) * cos);
-      gap = Math.min(gap, Math.hypot(Math.max(0, x - 3), Math.max(0, z - 2.55)) - o.radius * 1.35);
+      gap = Math.min(gap, Math.hypot(Math.max(0, x - 1.85), Math.max(0, z - 2.1)) - o.radius * 1.35);
     }
-    for (let x = -2.6; x <= 2.6; x += 0.2) for (let z = -2.1; z <= 2.1; z += 0.2) {
+    for (let x = -1.6; x <= 1.6; x += 0.2) for (let z = -1.85; z <= 1.85; z += 0.2) {
       const h = world.heightAt(hx + x * cos + z * sin, hz - x * sin + z * cos);
       low = Math.min(low, h); high = Math.max(high, h);
     }
@@ -101,7 +101,7 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
 
   // ---------- Smiðr ----------
   await put(a, 0.3, 2.3);
-  await put(b, -1.3, 1.2);
+  await put(b, -0.9, 1);
   await a.waitForTimeout(600);
   await a.evaluate(() => { __game.sound.log.length = 0; });
   const period = SMITH.hits * SMITH.hitEvery + SMITH.rest;

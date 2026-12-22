@@ -27,6 +27,7 @@
 
         <div id="actions">
           <button id="create" type="button">Stwórz grę</button>
+          <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
           <div class="field" id="join-field">
             <label for="code">Kod gry od znajomego</label>
             <div class="row">
@@ -56,7 +57,8 @@
         <h3>Sterowanie</h3>
         <dl id="controls">
           <dt>WASD</dt><dd>ruch</dd>
-          <dt>Shift</dt><dd>chód</dd>
+          <dt>Shift</dt><dd>chód albo bieg, jedno kliknięcie</dd>
+          <dt id="roll-keys">Ctrl albo C</dt><dd>przewrót w stronę ruchu</dd>
           <dt>Spacja</dt><dd>skok</dd>
           <dt>Lewy przycisk</dt><dd>lekki atak</dd>
           <dt>Scroll albo E</dt><dd>mocny atak</dd>
@@ -66,6 +68,7 @@
           <dt>F</dt><dd>rozmowa z kowalem</dd>
           <dt>Tab</dt><dd>wyniki</dd>
         </dl>
+        <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
       </section>
 
       <div id="sound" class="field">
@@ -94,6 +97,10 @@
     <div id="vitals" hidden>
       <div id="health" class="bar" role="meter" aria-label="Życie" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
       <div id="stamina" class="bar" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+    </div>
+    <div id="walking" role="status" title="Chód" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 3c2 0 3 2.200 3 4.500S10 12 8.300 12 5 9.800 5 7.300 6 3 8 3Zm-2 10.500h4.200V16a2.100 2.100 0 0 1-4.200 0ZM16 8c2 0 3 2 3 4.300S17.400 17 15.700 17 13 14.800 13 12.500 14 8 16 8Zm-2.200 10.300H18V20a2.100 2.100 0 0 1-4.200 0Z" fill="currentColor"/></svg>
+      Chód
     </div>
     <div id="crosshair" aria-hidden="true" hidden></div>
     <div id="death" role="status" hidden>

@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki),
-`smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
+`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -37,10 +37,11 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Kolor gracza: dla każdego mesha `mesh.geometry = recolor(mesh.geometry, mesh.name, hex)`. Zmienia tunikę i pola tarczy.
 - Animacje: `Idle` 2,4 s, `Walk` 1,0 s, `Run` 0,64 s, `Attack` 0,85 s, `Block` 1,6 s (pętla).
 - `Attack`: zamach do 0,35 s, trafienie w 0,47 s, powrót do 0,85 s.
-- Nie ma animacji zamachu na przytrzymanie, skoku, trafienia ani śmierci. Są zrobione kodem:
+- Nie ma animacji zamachu na przytrzymanie, skoku, przewrotu, trafienia ani śmierci. Są zrobione kodem:
   - atak: klip `Attack` do 0,35 s to zamach (lekki trwa 0,25 s, mocny 0,5 s), tam klip czeka, dopóki trzymany jest przycisk,
     a po puszczeniu gra dalej z prędkością ok. 1,4;
   - skok: podkurczone nogi w powietrzu i krótkie ugięcie kolan przy lądowaniu;
+  - przewrót: postać zwija się i robi pełny obrót wokół środka ciała. `ANIMATION.roll.lift` trzyma ją tuż nad ziemią;
   - trafienie: krótkie odchylenie do tyłu i błysk koloru (0,15 s);
   - śmierć: przewrócenie całego modelu na plecy w 0,6 s.
 - Atak i blok w ruchu: podziel każdy klip na dwie warstwy i odtwarzaj je niezależnie.
@@ -56,11 +57,14 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   ślizgał się wzdłuż ściany. Dno przy ścianie ok. 0,6 m pod wodą, gracz brodzi, nie pływa. Odrzut też nie może wypchnąć za ścianę.
 - Ok. 70 drzew (sosny i liściaste) i ok. 20 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
 - Na środku polana o promieniu 10 m bez drzew. Kolizje: gracz to koło 0,4 m, drzewa i kamienie to koła, wypychanie po okręgu.
-- Chatka kowala stoi na skraju polany (`SMITHY`): teren pod nią jest równy, a drzewa trzymają się z daleka.
+- Kolizje mają wysokość. Na przeszkodach ze `stand` (kamienie, kowadło, skrzynie) można stać, z krawędzi się spada.
+  Wysokość podłoża pod stopami daje `supportAt(x, z, y)`, a nie samo `heightAt`. Pni, koron i ścian nie da się przeskoczyć.
+- Chatka kowala (3 x 3,5 m, obok 3 skrzynie) stoi na skraju polany (`SMITHY`): teren pod nią jest równy, a drzewa trzymają się z daleka.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
   Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. `insideSolid()` mówi, czy punkt w czymś leży.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
-- Światło: `HemisphereLight` + ciepłe `DirectionalLight` z cieniem podążającym za graczem, lekka mgła w kolorze nieba.
+- Światło (`LIGHT` w `config.js`): mocne, ciepłe `DirectionalLight` z ostrym cieniem podążającym za graczem, słabsze `HemisphereLight`,
+  bardzo lekka mgła, niebo z tarczą słońca. `NeutralToneMapping` i `exposure` pilnują, żeby kolory się nie przepaliły.
 
 ## Smiðr
 
@@ -80,11 +84,17 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 ## Sterowanie
 
 - WASD ruch względem kamery, mysz obraca kamerę (pointer lock, widok zza pleców), postać patrzy tam gdzie kamera.
+- Shift przełącza chód i bieg jednym kliknięciem (przytrzymanie nic więcej nie zmienia). Przy chodzie widać ikonę obok pasków.
+- Ctrl albo C: przewrót w stronę trzymanych WASD, bez nich do przodu.
+- Ctrl+W nie może zamknąć gry: wejście do gry włącza pełny ekran i `navigator.keyboard.lock()` (bez Esc). Bez blokady
+  (Firefox, Safari, poza pełnym ekranem) przeglądarka pyta przed zamknięciem, a menu każe używać C.
 - Lewy przycisk: lekki atak. Wciśnięcie scrolla: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
 - Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników. F przy Smiðrze: wybór broni.
+- Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta.
+- Kamera patrzy od -85° do +85°. Nie wchodzi pod ziemię ani w ściany, tylko przybliża się do postaci.
 - Kamera stoi nad prawym ramieniem, a własna nazwa jest w grze ukryta, żeby nie zasłaniały przeciwnika.
 
 ## Walka (wartości startowe, trzymaj je w config.js)
@@ -116,6 +126,8 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Odrzut to prędkość gasnąca wykładniczo (współczynnik 6/s), dodawana do ruchu. Musi uwzględniać kolizje. Ma być lekki, bez utraty sterowania.
 - Skok: wysokość 1,2 m, grawitacja 20 m/s², 10 staminy, tylko z ziemi. W powietrzu można atakować, ale nie blokować.
   W zamachu skok nie może zabrać staminy potrzebnej na cios. Drzewa, kamienie i ściana zatrzymują też w powietrzu.
+- Przewrót (`ROLL`): 3,5 m w 0,5 s, 25 staminy, tylko z ziemi, nietykalność przez pierwsze 0,3 s. Przerywa zamach, ale nie wyprowadzony cios.
+  W trakcie nie ma ataku, bloku ani skoku. Przeszkody i ściana zatrzymują jak zwykle.
 - Cios trafia tylko przy różnicy wysokości stóp poniżej 1,5 m.
 - Śmierć: odrodzenie po 4 s na brzegu, najdalej od innych, 2 s nietykalności (postać miga). Życie wraca 5/s po 8 s bez obrażeń.
 
@@ -138,7 +150,8 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 
 - Przytrzymanie lewego napina, puszczenie strzela, prawy przerywa. Bez bloku i bez mocnego ataku. Strzał kosztuje 10 staminy, potem 0,5 s przerwy.
 - Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 25-45 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
-- Strzała rusza od klatki piersiowej do punktu pod celownikiem i opada (`ARROW.gravity` 10 m/s²), więc na daleki cel mierzy się wyżej.
+- Strzała rusza od klatki piersiowej i opada (`ARROW.gravity` 10 m/s²), ale kąt strzału to uwzględnia: trafia w miejsce pod kropką,
+  także mocno w górę i w dół. Gdy cel jest poza zasięgiem, leci najdalej, jak może.
   Wbija się w ziemię, ściany i widoczny kształt drzew (`arrowBlocked()` w `world.js`, węższy niż koła kolizji) i znika po 5 s.
 - Tor zależy tylko od startu, więc każdy liczy go u siebie. Trafienia w graczy sprawdza wyłącznie strzelający.
 - `{t:'shot', n, x, y, z, vx, vy, vz}` pokazuje strzałę innym. Trafienie to `hit` z `weapon: 'bow'` i numerem `arrow`. Trafiony uznaje je tylko
@@ -149,6 +162,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 
 - Liczone w kodzie w `sound.js` (warstwy szumu i tonów), bez plików. Głośności i odległości są w `SOUND` w `config.js`.
 - Własną postać słychać pośrodku, innych z kierunku i odległości. Kroki zależą od podłoża (`surfaceAt`), fale od odległości do brzegu.
+- Kowadło słychać do 10 m (`SOUND.reach`), im bliżej, tym głośniej, w chwili uderzenia młota. Suwak głośności jest w menu Esc.
 - Przeglądarka pozwala grać dopiero po pierwszym kliknięciu. W ukrytej karcie dźwięk milknie.
 - `__game.sound.log` zapisuje w trybie deweloperskim, co i kiedy zagrało, bo w testach nic nie słychać.
 
@@ -156,7 +170,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 
 - Każdy gracz sam liczy swoją pozycję, życie, staminę, zabójstwa i śmierci. Wyjście dowolnej osoby nie przerywa gry.
 - 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift])`, liczby zaokrąglone do 2 miejsc.
-  `lift` to wysokość stóp nad ziemią. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach), +8 przy nietykalności.
+  `lift` to wysokość stóp nad ziemią. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
 - Zdarzenia przez `sendEvent`:
   - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
     żeby inni widzieli to od razu;
@@ -180,7 +194,8 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Pełny ekran jest w testach wyłączony (dwie karty naraz potrafią wywrócić Chrome bez okna). Sprawdza go tylko `moves.mjs`.
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.

@@ -33,6 +33,7 @@ const RECIPES = {
   stepWater: [
     { noise: true, from: 500, to: 1700, time: 0.22, attack: 0.03, width: 0.9 }, { from: 260, to: 620, time: 0.09, delay: 0.05, gain: 0.25 },
   ],
+  roll: [{ noise: true, from: 420, to: 900, time: 0.36, attack: 0.08, fade: 1.6, width: 1.1 }, { from: 90, to: 50, time: 0.12, delay: 0.16, gain: 0.7 }],
   jump: [{ noise: true, from: 350, to: 900, time: 0.14, attack: 0.03, width: 1 }],
   bowShot: [{ from: 210, to: 130, time: 0.22, fade: 3 }, { noise: true, from: 2400, to: 900, time: 0.09, gain: 0.6, width: 1 }],
   arrowStick: [{ from: 240, to: 110, time: 0.09 }, { noise: true, from: 1700, to: 700, time: 0.05, gain: 0.8, width: 1.2 }],
@@ -153,15 +154,18 @@ export function createSound() {
 
     // at: { x, y, z } źródła albo null dla własnej postaci, którą słychać zawsze pośrodku
     play(name, at = null, gain = 1) {
+      const reach = SOUND.reach[name];
+      if (at && Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z) > (reach ?? SOUND.maxDistance)) return;
       log?.push({ name, at: at && { ...at }, time: performance.now() });
       if (!context || context.state !== 'running' || voices >= SOUND.maxVoices) return;
-      if (at && Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z) > SOUND.maxDistance) return;
       const source = new AudioBufferSourceNode(context, { buffer: buffers[name], playbackRate: 0.94 + Math.random() * 0.12 });
       const level = new GainNode(context, { gain: gain * SOUND.loudness[name] });
       source.connect(level);
       if (at) {
         const panner = new PannerNode(context, {
-          panningModel: 'HRTF', distanceModel: 'inverse', refDistance: SOUND.nearDistance, rolloffFactor: SOUND.rolloff,
+          panningModel: 'HRTF',
+          ...(reach ? { distanceModel: 'linear', refDistance: 1, maxDistance: reach, rolloffFactor: 1 }
+            : { distanceModel: 'inverse', refDistance: SOUND.nearDistance, rolloffFactor: SOUND.rolloff }),
           positionX: at.x, positionY: at.y, positionZ: at.z,
         });
         level.connect(panner).connect(master);
