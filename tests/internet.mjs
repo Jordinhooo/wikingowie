@@ -1,10 +1,24 @@
 // Prawdziwe połączenie WebRTC przez publiczne przekaźniki, między dwiema osobnymi sesjami przeglądarki.
-// Uruchomienie: npm run test:net. Wymaga internetu. Nie sprawdza dwóch różnych sieci domowych.
+// npm run test:net             -> zwykłe połączenie (wymaga internetu)
+// npm run test:net -- relay    -> bezpośrednie połączenia zablokowane, wszystko musi przejść przez serwer TURN,
+//                                 tak jak u graczy, których sieci nie pozwalają połączyć się wprost
 import { runTest } from './helpers.mjs';
+
+const relayOnly = process.argv.includes('relay');
 
 await runTest(5220, async ({ browser, url, check, watch }) => {
   const open = async () => {
     const page = watch(await (await browser.newContext({ viewport: { width: 640, height: 400 } })).newPage());
+    await page.addInitScript((relayOnly) => {
+      const Original = RTCPeerConnection;
+      window.__connections = [];
+      window.RTCPeerConnection = class extends Original {
+        constructor(config) {
+          super(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config);
+          window.__connections.push(this);
+        }
+      };
+    }, relayOnly);
     await page.goto(url);
     await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
     return page;
@@ -18,8 +32,26 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   await a.evaluate((room) => __game.enter({ name: 'Pierwszy', color: 1, room }), room);
   await b.evaluate((room) => __game.enter({ name: 'Drugi', color: 2, room }), room);
   const met = (await Promise.all([seen(a, 1, 45000), seen(b, 1, 45000)])).every(Boolean);
-  check('połączenie przez internet', met, `${((Date.now() - begin) / 1000).toFixed(1)} s`);
-  if (!met) return;
+  check(relayOnly ? 'połączenie tylko przez serwer TURN' : 'połączenie przez internet', met, `${((Date.now() - begin) / 1000).toFixed(1)} s`);
+  if (!met) {
+    console.log('     komunikat w grze:', (await a.innerText('#toasts')) || (await b.innerText('#toasts')) || 'brak');
+    return;
+  }
+  // Jaką drogą idą dane i ile ich jest, z punktu widzenia pierwszego gracza.
+  const traffic = () => a.evaluate(async () => {
+    for (const pc of window.__connections) {
+      if (pc.connectionState !== 'connected') continue;
+      const stats = [...(await pc.getStats()).values()], transport = stats.find((s) => s.type === 'transport');
+      const pair = stats.find((s) => s.id === transport?.selectedCandidatePairId), local = stats.find((s) => s.id === pair?.localCandidateId);
+      if (pair) return { type: local.candidateType, protocol: local.relayProtocol ?? local.protocol, ping: pair.currentRoundTripTime * 1000, bytes: pair.bytesSent + pair.bytesReceived };
+    }
+    return null;
+  });
+  const first = await traffic();
+  await a.waitForTimeout(4000);
+  const second = await traffic();
+  check('droga połączenia', Boolean(second) && (!relayOnly || second.type === 'relay'),
+    second ? `${second.type} (${second.protocol}), ${second.ping.toFixed(0)} ms, ${((second.bytes - first.bytes) / 4 / 1024).toFixed(1)} KB/s` : 'nieznana');
   await a.waitForTimeout(500);
   const names = [await a.evaluate(() => __game.remotes.profiles()[0].name), await b.evaluate(() => __game.remotes.profiles()[0].name)];
   check('nazwy doszły', names.join() === 'Drugi,Pierwszy', names.join(', '));
@@ -33,8 +65,15 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   const error = Math.hypot(real.x - shown.x, real.z - shown.z);
   check('ruch dochodzi', error < 0.02 && real.z > 0, `różnica ${(error * 100).toFixed(1)} cm`);
 
-  await b.evaluate(() => __game.leave());
-  check('wyjście usuwa postać', await seen(a, 0, 12000));
-  await b.evaluate((room) => __game.enter({ name: 'Drugi', color: 2, room }), room);
-  check('powrót do pokoju', await seen(a, 1, 45000));
+  // Kilka razy pod rząd, bo błąd powrotów potrafi ujawnić się dopiero przy drugim lub trzecim.
+  const returns = [];
+  for (let i = 0; i < 4; i++) {
+    await b.evaluate(() => { __game.leave(); });
+    if (!(await seen(a, 0, 12000))) { returns.push('postać nie zniknęła'); break; }
+    await b.waitForFunction(() => window.__game && !__game.session && !document.querySelector('#home').hidden);
+    const back = Date.now();
+    await b.evaluate((room) => __game.enter({ name: 'Drugi', color: 2, room }), room);
+    returns.push((await seen(a, 1, 15000)) ? `${((Date.now() - back) / 1000).toFixed(1)} s` : 'nieudany');
+  }
+  check('wyjście i powrót do pokoju, 4 razy', returns.length === 4 && returns.every((r) => r.endsWith(' s')), returns.join(', '));
 });

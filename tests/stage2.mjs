@@ -136,6 +136,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await bob.waitForTimeout(500);
   if (!(await bob.evaluate(() => __game.ui.menuOpen))) await bob.keyboard.press('Escape');
   await bob.click('#leave');
+  await bob.waitForSelector('#home:not([hidden])');
   check('wyjście usuwa postać u innych', await seen(anna, 0, 1500));
   check('po wyjściu menu pamięta kod', (await bob.inputValue('#code')) === code);
   await bob.click('#join');
@@ -148,8 +149,8 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   check('błąd połączenia: komunikat po polsku', (await anna.innerText('#toasts')).includes('Nie udało się połączyć z jednym z graczy'));
   await anna.evaluate(() => { __game.session.joinedAt -= 60000; __game.showNetworkError({ code: 'room-full', message: 'test' }); });
   check('„pokój pełny” nie wyrzuca kogoś, kto już gra', await anna.evaluate(() => Boolean(__game.session)));
-  await join(anna, 'Anna', 0, 'PELNY');
-  await anna.evaluate(() => __game.showNetworkError({ code: 'room-full', message: 'test' }));
+  await anna.evaluate(() => { __game.session.joinedAt = performance.now(); __game.showNetworkError({ code: 'room-full', message: 'test' }); });
+  await anna.waitForSelector('#home-error:not([hidden])');
   const full = await anna.evaluate(() => ({ session: Boolean(__game.session), text: document.querySelector('#home-error').innerText }));
   check('pełny pokój: powrót do menu z wyjaśnieniem', !full.session && full.text.includes('pełny'), full.text);
   await anna.setViewportSize({ width: 560, height: 800 });

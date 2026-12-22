@@ -3,9 +3,9 @@ import { PLAYER_COLORS } from './lowpoly.js';
 import { cleanName } from './remote.js';
 
 const $ = (selector) => document.querySelector(selector);
-const STORAGE_KEY = 'wikingowie';
+const STORAGE_KEY = 'wikingowie', MESSAGE_KEY = 'wikingowie-komunikat';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 znaki, bez mylących 0/O i 1/I
-const TOAST_MS = 4500;
+const TOAST_MS = 4500, WARNING_MS = 12000;
 
 const cleanCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 const randomCode = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => CODE_ALPHABET[b % 32]).join('');
@@ -29,6 +29,21 @@ function loadProfile() {
 
 function saveProfile(profile) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch { /* tryb prywatny: gramy bez zapisu */ }
+}
+
+// Komunikat, który ma się pokazać w menu po ponownym wczytaniu strony.
+export function keepMessage(text) {
+  try { sessionStorage.setItem(MESSAGE_KEY, text); } catch { /* bez komunikatu też da się grać */ }
+}
+
+export function takeMessage() {
+  try {
+    const text = sessionStorage.getItem(MESSAGE_KEY) ?? '';
+    sessionStorage.removeItem(MESSAGE_KEY);
+    return text;
+  } catch {
+    return '';
+  }
 }
 
 // actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave() }
@@ -186,13 +201,14 @@ export function createUI(actions) {
         return item;
       }));
     },
-    toast(text) {
+    toast(text, warning = false) {
+      for (const old of $('#toasts').children) if (old.textContent === text) old.remove(); // bez powtórek
       const item = document.createElement('div');
       item.className = 'toast';
       item.textContent = text;
       $('#toasts').append(item);
       while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
-      setTimeout(() => item.remove(), TOAST_MS);
+      setTimeout(() => item.remove(), warning ? WARNING_MS : TOAST_MS);
     },
   };
 }

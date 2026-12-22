@@ -1,6 +1,7 @@
 // Sprawdza gotową wersję gry tak, jak widzą ją gracze: klikając w menu, przez prawdziwą sieć.
 // npm run build, potem npm run test:page                 -> katalog dist podany jak na GitHub Pages
 // npm run test:page -- https://nazwa.github.io/gra/      -> gra już opublikowana
+// dopisek relay na końcu blokuje bezpośrednie połączenia  -> wszystko musi przejść przez serwer TURN
 import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, relative } from 'node:path';
@@ -26,7 +27,7 @@ async function serveDist() {
   return { url: `http://localhost:${server.address().port}${SUBPATH}`, close: () => server.close() };
 }
 
-const given = process.argv[2], local = given ? null : await serveDist(), url = given ?? local.url;
+const relayOnly = process.argv.includes('relay'), given = process.argv.slice(2).find((a) => a.startsWith('http')), local = given ? null : await serveDist(), url = given ?? local.url;
 const launch = (channel) => chromium.launch({ channel, args: ['--ignore-gpu-blocklist', '--enable-gpu'] });
 const browser = await launch('chrome').catch(() => launch('msedge'));
 const problems = [];
@@ -39,6 +40,12 @@ const check = (name, ok, detail = '') => {
 async function open(address) {
   const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 } })).newPage();
   page.setDefaultTimeout(20000);
+  if (relayOnly) await page.addInitScript(() => {
+    const Original = RTCPeerConnection;
+    window.RTCPeerConnection = class extends Original {
+      constructor(config) { super({ ...config, iceTransportPolicy: 'relay' }); }
+    };
+  });
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('WebSocket connection to')) problems.push(m.text()); });
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
@@ -64,7 +71,7 @@ try {
   const begin = Date.now();
   await guest.click('#join');
   const met = (await Promise.all([players(host, 2, 45000), players(guest, 2, 45000)])).every(Boolean);
-  check('gość z linku i gospodarz są razem na wyspie', met, `${((Date.now() - begin) / 1000).toFixed(1)} s`);
+  check(`gość z linku i gospodarz są razem na wyspie${relayOnly ? ' (tylko przez TURN)' : ''}`, met, `${((Date.now() - begin) / 1000).toFixed(1)} s`);
   await guest.waitForTimeout(500);
   await guest.screenshot({ path: `${shots}opublikowana.png` });
   await guest.context().close();

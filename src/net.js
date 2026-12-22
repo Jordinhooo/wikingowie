@@ -7,9 +7,14 @@ const APP_ID = 'wikingowie-pvp-wyspa-7k2m'; // unikalny identyfikator gry, nie z
 export const MAX_PLAYERS = 8;
 export const PEER_TIMEOUT_MS = 10000; // nagle zamknięta karta nie zawsze daje onLeave od razu
 
-// Darmowe konto TURN wpisujemy tu tylko, gdy komuś nie działa połączenie bezpośrednie:
-// [{ urls: 'turn:host:443', username: '...', credential: '...' }]
-const TURN = [];
+// Serwer pośredniczący dla graczy, których sieci nie pozwalają połączyć się wprost (np. NAT symetryczny).
+// Darmowe konto ExpressTURN, 1000 GB miesięcznie. Te dane i tak widzi przeglądarka każdego gracza.
+// Gdy ktoś zużyje limit: „Refresh Credentials” w panelu expressturn.com i nowe wartości tutaj.
+const TURN = [{
+  urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'],
+  username: '000000002113339802',
+  credential: 'u2gRNn7RQi0aEIw2ukktdmwvtJ8=',
+}];
 
 // handlers: { getProfile(), onJoin(id), onProfile(id, data), onState(id, data), onEvent(id, data), onLeave(id), onError(err) }
 export function connect(roomCode, handlers) {

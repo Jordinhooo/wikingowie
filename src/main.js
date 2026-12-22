@@ -5,12 +5,13 @@ import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
 import { createPlayer } from './player.js';
 import { createRemotes } from './remote.js';
-import { createUI } from './ui.js';
+import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadVikingModel } from './viking.js';
 import * as world from './world.js';
 
 const MAX_FRAME = 0.1; // po powrocie do ukrytej karty nie nadrabiamy całej przerwy naraz
 const HELP_MS = 9000;
+const LEAVE_MS = 400; // tyle najwyżej czekamy, aż inni dostaną wiadomość o wyjściu
 const ROOM_FULL_WINDOW = 30000; // „pokój pełny” dotyczy tylko kogoś, kto właśnie wchodzi
 const canvas = document.querySelector('#game');
 
@@ -52,7 +53,7 @@ async function start() {
   }
 
   function enter({ name, color, room }) {
-    leave();
+    if (session) return;
     const current = { room, profile: { name, color }, joinedAt: performance.now(), settled: false };
     // Spóźnione wiadomości z pokoju, z którego już wyszliśmy, są pomijane.
     const live = (handler) => (...args) => { if (session === current) handler(...args); };
@@ -69,7 +70,8 @@ async function start() {
       });
     } catch (error) {
       console.error(error);
-      return leave('Nie udało się połączyć. Sprawdź, czy przeglądarka jest aktualna, i spróbuj jeszcze raz.');
+      session = null;
+      return ui.showHome('Nie udało się połączyć. Sprawdź, czy przeglądarka jest aktualna, i spróbuj jeszcze raz.');
     }
     current.timer = setInterval(() => current.net.sendState(player.snapshot()), NETWORK.sendInterval);
     player.spawn([]);
@@ -78,19 +80,19 @@ async function start() {
     resume();
   }
 
-  function leave(message = '') {
-    const old = session;
+  // Trystero nadaje identyfikator gracza raz na wczytanie strony, a z tym samym identyfikatorem powrót
+  // do pokoju często się nie udaje. Dlatego każde wyjście wczytuje stronę od nowa (nazwa i kod zostają).
+  async function leave(message = '') {
+    if (!session) return;
+    const { net, timer } = session;
     session = null;
-    if (old) {
-      clearInterval(old.timer);
-      Promise.resolve(old.net?.leave()).catch(() => {});
-      remotes.clear();
-    }
+    clearInterval(timer);
+    remotes.clear();
     player.setActive(false);
-    player.stop();
     if (document.pointerLockElement) document.exitPointerLock();
-    if (old) ui.showHome(message);
-    frameMenu();
+    keepMessage(message);
+    await Promise.race([Promise.resolve(net.leave()).catch(() => {}), new Promise((done) => setTimeout(done, LEAVE_MS))]);
+    location.reload();
   }
 
   function showNetworkError(error) {
@@ -99,9 +101,9 @@ async function start() {
       if (performance.now() - session.joinedAt < ROOM_FULL_WINDOW)
         leave(`Ten pokój jest pełny, mieści ${MAX_PLAYERS} graczy. Poczekaj, aż ktoś wyjdzie, albo stwórz nową grę.`);
     } else if (error.code === 'relay-failed') {
-      ui.toast('Nie udało się połączyć z siecią, która szuka graczy. Sprawdź internet i wejdź do gry jeszcze raz.');
+      ui.toast('Nie udało się połączyć z siecią, która szuka graczy. Sprawdź internet i wejdź do gry jeszcze raz.', true);
     } else if (error.code === 'peer-connect-failed') {
-      ui.toast('Nie udało się połączyć z jednym z graczy. Jego albo Twoja sieć blokuje bezpośrednie połączenia.');
+      ui.toast('Nie udało się połączyć z jednym z graczy. Odświeżcie oboje stronę (F5) i wejdźcie jeszcze raz.', true);
     }
   }
 
@@ -193,7 +195,7 @@ async function start() {
   };
   addEventListener('resize', resize);
   ui.onPanelResize(frameMenu);
-  ui.showHome();
+  ui.showHome(takeMessage());
   resize();
 
   const game = {

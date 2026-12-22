@@ -41,7 +41,8 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   await page.mouse.move(840, 300, { steps: 10 });
   await page.waitForTimeout(100);
   const after = await position();
-  check('mysz w prawo obraca w prawo', after.yaw < before.yaw - 0.2, `${before.yaw.toFixed(2)} -> ${after.yaw.toFixed(2)}`);
+  const turned = Math.atan2(Math.sin(after.yaw - before.yaw), Math.cos(after.yaw - before.yaw)); // także przez granicę 180°
+  check('mysz w prawo obraca w prawo', turned < -0.2, `${before.yaw.toFixed(2)} -> ${after.yaw.toFixed(2)}`);
 
   const still = await hold([], 700);
   check('bez klawiszy: Idle', still.idle > 0.95 && still.speed < 0.05, show(still));
