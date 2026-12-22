@@ -1,5 +1,6 @@
-// Własna postać: klawisze, mysz, ruch z kolizjami, miejsce startu i kamera zza pleców.
+// Własna postać: klawisze, mysz, ruch z kolizjami, ciosy i blok, miejsce startu i kamera zza pleców.
 import * as THREE from 'three';
+import { attackOf, createFighter, swingClipTime } from './combat.js';
 import { CAMERA, PLAYER, SPAWN } from './config.js';
 import { clearDistance, heightAt, moveWithCollisions, shorePoint } from './world.js';
 
@@ -8,6 +9,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const round2 = (v) => Math.round(v * 100) / 100;
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
 const MAX_MOUSE_JUMP = 400; // większe skoki to błąd przeglądarki przy łapaniu myszy
+const LEFT = 0, MIDDLE = 1, RIGHT = 2;
 
 // Miejsce na brzegu najdalej od innych graczy, a gdy nikogo nie ma, losowe.
 export function pickSpawn(others) {
@@ -21,11 +23,12 @@ export function pickSpawn(others) {
   return best;
 }
 
-// getOthers(): pozycje innych graczy [{ x, z }]
-export function createPlayer(viking, camera, canvas, getOthers) {
+// events: { getOthers(): [{ x, z }] żywych graczy, onAttack(heavy), onStrike(heavy), onTired(), onRespawn() }
+export function createPlayer(viking, camera, canvas, events) {
   const pos = new THREE.Vector3(), vel = { x: 0, z: 0 }, view = { yaw: 0, pitch: CAMERA.startPitch };
-  const keys = new Set(), target = new THREE.Vector3(), back = new THREE.Vector3();
-  let bodyYaw = 0, cameraDistance = CAMERA.distance, active = false, moved = false;
+  const keys = new Set(), head = new THREE.Vector3(), target = new THREE.Vector3(), fighter = createFighter();
+  const back = new THREE.Vector3(), right = new THREE.Vector3();
+  let bodyYaw = 0, cameraDistance = CAMERA.distance, cameraSide = CAMERA.side, active = false, moved = false, blockHeld = false;
 
   function placeAt(x, z, yaw = view.yaw) {
     pos.set(x, 0, z);
@@ -33,30 +36,63 @@ export function createPlayer(viking, camera, canvas, getOthers) {
     pos.y = heightAt(pos.x, pos.z);
     vel.x = vel.z = 0;
     view.yaw = bodyYaw = yaw;
-    target.set(pos.x, pos.y + CAMERA.height, pos.z);
+    head.set(pos.x, pos.y + CAMERA.height, pos.z);
     cameraDistance = CAMERA.distance;
+    cameraSide = CAMERA.side;
   }
+
+  // ---------- klawisze i mysz ----------
+
+  const hasMouse = () => active && document.pointerLockElement === canvas;
 
   function lockMouse() {
     // Zaraz po Esc przeglądarka przez chwilę odmawia ponownego złapania myszy, wystarczy kliknąć jeszcze raz.
     if (document.pointerLockElement !== canvas) canvas.requestPointerLock()?.catch?.(() => {});
   }
 
-  addEventListener('keydown', (e) => { if (active && MOVE_KEYS.includes(e.code)) keys.add(e.code); });
+  function attack(heavy) {
+    const result = fighter.startAttack(heavy);
+    if (result === 'started') events.onAttack(heavy);
+    else if (result === 'tired') events.onTired();
+    return result;
+  }
+
+  function releaseAll() {
+    keys.clear();
+    blockHeld = false;
+  }
+
+  addEventListener('keydown', (e) => {
+    if (!active) return;
+    if (MOVE_KEYS.includes(e.code)) keys.add(e.code);
+    if (e.code === 'KeyE' && !e.repeat) attack(true);
+  });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
+  addEventListener('blur', releaseAll);
   canvas.addEventListener('click', () => { if (active) lockMouse(); });
+  document.addEventListener('mousedown', (e) => {
+    if (active && e.button === MIDDLE) e.preventDefault(); // inaczej scroll włącza autoprzewijanie
+    if (!hasMouse()) return; // pierwsze kliknięcie tylko łapie mysz
+    if (e.button === LEFT) attack(false);
+    if (e.button === MIDDLE) attack(true);
+    if (e.button === RIGHT) blockHeld = true;
+  });
+  document.addEventListener('mouseup', (e) => { if (e.button === RIGHT) blockHeld = false; });
+  document.addEventListener('auxclick', (e) => { if (active && e.button === MIDDLE) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { if (active) e.preventDefault(); });
   document.addEventListener('mousemove', (e) => {
-    if (!active || document.pointerLockElement !== canvas) return;
+    if (!hasMouse()) return;
     if (Math.abs(e.movementX) > MAX_MOUSE_JUMP || Math.abs(e.movementY) > MAX_MOUSE_JUMP) return;
     view.yaw = wrapAngle(view.yaw - e.movementX * CAMERA.sensitivity);
     view.pitch = clamp(view.pitch + e.movementY * CAMERA.sensitivity, CAMERA.minPitch, CAMERA.maxPitch);
   });
 
+  // ---------- ruch ----------
+
   // Każdy odsuwa tylko siebie, więc obaj gracze rozchodzą się na swoich ekranach.
   function separateFromOthers(dt) {
     const reach = 2 * PLAYER.radius;
-    for (const other of getOthers()) {
+    for (const other of events.getOthers()) {
       let dx = pos.x - other.x, dz = pos.z - other.z, distance = Math.hypot(dx, dz);
       if (distance >= reach) continue;
       if (distance < 0.001) { // dokładnie to samo miejsce: losowy kierunek
@@ -78,8 +114,8 @@ export function createPlayer(viking, camera, canvas, getOthers) {
 
   function updateMovement(dt) {
     const forward = keys.has('KeyW') - keys.has('KeyS'), right = keys.has('KeyD') - keys.has('KeyA');
-    const walking = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const speed = (walking ? PLAYER.walkSpeed : PLAYER.runSpeed) / (Math.hypot(forward, right) || 1);
+    const slow = fighter.blocking || keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const speed = ((slow ? PLAYER.walkSpeed : PLAYER.runSpeed) * fighter.speedFactor) / (Math.hypot(forward, right) || 1);
     const sin = Math.sin(view.yaw), cos = Math.cos(view.yaw);
     if (forward || right) moved = true;
     vel.x = damp(vel.x, (sin * forward - cos * right) * speed, PLAYER.acceleration, dt);
@@ -90,20 +126,32 @@ export function createPlayer(viking, camera, canvas, getOthers) {
     // Prędkość po kolizji: przy ścianie zostaje tylko ruch wzdłuż niej.
     vel.x = (pos.x - fromX) / dt;
     vel.z = (pos.z - fromZ) / dt;
-    separateFromOthers(dt);
+    const push = fighter.pushStep(dt);
+    moveWithCollisions(pos, push.x, push.z);
+    if (!fighter.dead) separateFromOthers(dt);
     pos.y = heightAt(pos.x, pos.z);
 
-    bodyYaw += wrapAngle(view.yaw - bodyYaw) * (1 - Math.exp(-PLAYER.turnSpeed * dt));
+    if (!fighter.dead) bodyYaw += wrapAngle(view.yaw - bodyYaw) * (1 - Math.exp(-PLAYER.turnSpeed * dt));
+    const { swing } = fighter;
     viking.root.position.copy(pos);
     viking.root.rotation.y = bodyYaw;
-    viking.update(dt, Math.hypot(vel.x, vel.z), wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw));
+    viking.update(dt, {
+      speed: Math.hypot(vel.x, vel.z),
+      moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw),
+      swing: swing ? swingClipTime(swing.heavy, swing.time) : null,
+      blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, isProtected: fighter.protected,
+    });
   }
 
   function updateCamera(dt) {
-    target.set(pos.x, damp(target.y, pos.y + CAMERA.height, 14, dt), pos.z);
+    const comeBack = (value, free) => Math.min(free, damp(value, free, CAMERA.returnSpeed, dt)); // przy drzewie od razu bliżej, potem płynnie z powrotem
+    head.set(pos.x, damp(head.y, pos.y + CAMERA.height, 14, dt), pos.z);
+    right.set(-Math.cos(view.yaw), 0, Math.sin(view.yaw));
+    cameraSide = comeBack(cameraSide, clearDistance(head, right, CAMERA.side));
+    target.copy(head).addScaledVector(right, cameraSide);
     back.set(-Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), -Math.cos(view.yaw) * Math.cos(view.pitch));
     const free = Math.max(CAMERA.minDistance, clearDistance(target, back, CAMERA.distance));
-    cameraDistance = Math.min(free, damp(cameraDistance, free, CAMERA.returnSpeed, dt));
+    cameraDistance = comeBack(cameraDistance, free);
     camera.position.copy(target).addScaledVector(back, cameraDistance);
     const ground = Math.max(0, heightAt(camera.position.x, camera.position.z));
     camera.position.y = Math.max(camera.position.y, ground + CAMERA.groundClearance);
@@ -112,16 +160,17 @@ export function createPlayer(viking, camera, canvas, getOthers) {
   }
 
   return {
-    pos, vel, view, keys, placeAt, lockMouse,
+    pos, vel, view, keys, fighter, placeAt, lockMouse, attack,
     get moved() { return moved; },
-    // Nieaktywny gracz (otwarte menu) stoi, ale nadal jest na wyspie.
+    get blockHeld() { return blockHeld; },
+    set blockHeld(value) { blockHeld = value; },
+    // Nieaktywny gracz (otwarte menu) stoi, ale nadal jest na wyspie i można go trafić.
     setActive(value) {
       active = value;
-      if (!value) keys.clear();
+      if (!value) releaseAll();
     },
-    // Ukryta karta nie rysuje klatek, więc bez tego inni widzieliby bieg w miejscu.
     stop() {
-      keys.clear();
+      releaseAll();
       vel.x = vel.z = 0;
     },
     spawn(others) {
@@ -130,12 +179,22 @@ export function createPlayer(viking, camera, canvas, getOthers) {
       view.pitch = CAMERA.startPitch;
       moved = false;
     },
+    // Cios od gracza z kierunku (dx, dz). Zwraca skutek albo null.
+    takeHit(heavy, dx, dz) {
+      const result = fighter.takeHit(heavy, dx, dz, view.yaw);
+      if (result) viking.showHit(result.blocked);
+      return result;
+    },
     // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths]
     snapshot: () => [
-      ...[pos.x, pos.z, view.yaw, vel.x, vel.z].map(round2), 0, PLAYER.health, PLAYER.stamina, 0, 0,
+      ...[pos.x, pos.z, wrapAngle(fighter.dead ? bodyYaw : view.yaw), vel.x, vel.z].map(round2),
+      fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths,
     ],
     update(dt) {
+      const { strike, respawned } = fighter.update(dt, blockHeld);
+      if (respawned) events.onRespawn();
       updateMovement(dt);
+      if (strike) events.onStrike(strike.heavy, attackOf(strike.heavy));
       updateCamera(dt);
     },
   };

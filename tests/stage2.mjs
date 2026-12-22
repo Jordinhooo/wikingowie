@@ -64,6 +64,16 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   const start = [await where(anna), await where(bob)];
   check('start na brzegu, daleko od siebie', gap(...start) > 20 && start.every((p) => Math.hypot(p.x, p.z) > 33), `${gap(...start).toFixed(1)} m`);
 
+  // Obaj wchodzą w tej samej chwili w to samo miejsce: ma ustąpić jeden, a nie obaj naraz.
+  const spreads = [];
+  for (let i = 0; i < 3; i++) {
+    for (const page of [anna, bob])
+      await page.evaluate((x) => { __game.player.placeAt(x, -38); Object.assign(__game.session, { settled: false, crowdedAt: null, joinedAt: performance.now() }); }, i);
+    await anna.waitForTimeout(2300);
+    spreads.push(gap(await where(anna), await where(bob)));
+  }
+  check('wejście w to samo miejsce rozdziela graczy', spreads.every((d) => d > 20), spreads.map((d) => `${d.toFixed(0)} m`).join(', '));
+
   const put = (page, x, z, yaw) => page.evaluate(([x, z, yaw]) => { __game.session.settled = true; __game.player.placeAt(x, z, yaw); }, [x, z, yaw]);
   await put(anna, 3, 0, -Math.PI / 2);
   await put(bob, 0, -5, 0);

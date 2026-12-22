@@ -1,5 +1,6 @@
-// Start gry, główna pętla oraz wejście do pokoju i wyjście z niego.
+// Start gry, główna pętla, wejście do pokoju i wyjście z niego oraz wymiana ciosów z innymi graczami.
 import * as THREE from 'three';
+import { aim, attackOf, parseEvent } from './combat.js';
 import { CAMERA, MENU_VIEW, NETWORK, SPAWN } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
@@ -9,8 +10,9 @@ import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadVikingModel } from './viking.js';
 import * as world from './world.js';
 
-const MAX_FRAME = 0.1; // po powrocie do ukrytej karty nie nadrabiamy całej przerwy naraz
-const HELP_MS = 9000;
+const MAX_FRAME = 0.1; // najdłuższy krok symulacji
+const HIDDEN_CATCH_UP = 2; // w ukrytej karcie krok robi licznik sieci, który bywa zwalniany do 1 s
+const HELP_MS = 14000;
 const LEAVE_MS = 400; // tyle najwyżej czekamy, aż inni dostaną wiadomość o wyjściu
 const ROOM_FULL_WINDOW = 30000; // „pokój pełny” dotyczy tylko kogoś, kto właśnie wchodzi
 const canvas = document.querySelector('#game');
@@ -27,15 +29,22 @@ async function start() {
   const viking = createViking(PLAYER_COLORS[0].hex);
   scene.add(viking.root);
 
-  let session = null; // { room, profile, net, timer, joinedAt, settled }
-  let time = 0, helpUntil = 0, unlockedAt = 0;
+  let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
+  let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
   const remotes = createRemotes(scene, {
     onAppear: ({ name }) => ui.toast(`${name} jest na wyspie`),
     onDisappear: ({ name }) => ui.toast(`${name} znika z wyspy`),
     onChange: () => showPlayers(),
   });
-  const player = createPlayer(viking, camera, canvas, remotes.positions);
+  const alive = () => remotes.positions().filter((p) => !p.dead);
+  const player = createPlayer(viking, camera, canvas, {
+    getOthers: alive,
+    onAttack: (heavy) => session?.net.sendEvent({ t: 'attack', heavy }),
+    onStrike: strike,
+    onTired: () => ui.showTired(),
+    onRespawn: () => player.spawn(alive()),
+  });
   const ui = createUI({
     onProfile({ name, color }) {
       viking.setColor(PLAYER_COLORS[color].hex);
@@ -54,7 +63,7 @@ async function start() {
 
   function enter({ name, color, room }) {
     if (session) return;
-    const current = { room, profile: { name, color }, joinedAt: performance.now(), settled: false };
+    const current = { room, profile: { name, color }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map() };
     // Spóźnione wiadomości z pokoju, z którego już wyszliśmy, są pomijane.
     const live = (handler) => (...args) => { if (session === current) handler(...args); };
     session = current;
@@ -64,7 +73,7 @@ async function start() {
         onJoin: () => {},
         onProfile: live(remotes.setProfile),
         onState: live((id, data) => remotes.receive(id, data)),
-        onEvent: () => {},
+        onEvent: live(handleEvent),
         onLeave: live(remotes.leave),
         onError: live(showNetworkError),
       });
@@ -73,8 +82,13 @@ async function start() {
       session = null;
       return ui.showHome('Nie udało się połączyć. Sprawdź, czy przeglądarka jest aktualna, i spróbuj jeszcze raz.');
     }
-    current.timer = setInterval(() => current.net.sendState(player.snapshot()), NETWORK.sendInterval);
+    Promise.resolve(current.net.getSelfId()).then((id) => { current.selfId = id; }).catch(console.error);
+    current.timer = setInterval(() => {
+      if (document.hidden) advance(performance.now(), HIDDEN_CATCH_UP); // ukryta karta nie rysuje, ale gra trwa
+      current.net.sendState(player.snapshot());
+    }, NETWORK.sendInterval);
     player.spawn([]);
+    viking.setName(''); // własna nazwa zasłaniałaby przeciwnika, widzą ją tylko inni
     helpUntil = performance.now() + HELP_MS;
     showPlayers();
     resume();
@@ -110,12 +124,66 @@ async function start() {
   // Na początku nie wiadomo, gdzie stoją inni. Gdy ktoś okaże się blisko, a my jeszcze stoimy, zmieniamy miejsce.
   function settleSpawn() {
     if (session.settled) return;
-    const others = remotes.positions();
-    if (player.moved || performance.now() - session.joinedAt > SPAWN.settleTime * 1000) session.settled = true;
-    else if (others.some((o) => Math.hypot(o.x - player.pos.x, o.z - player.pos.z) < SPAWN.crowded)) {
-      player.spawn(others);
-      session.settled = true;
+    const now = performance.now(), others = remotes.positions();
+    const close = others.filter((o) => Math.hypot(o.x - player.pos.x, o.z - player.pos.z) < SPAWN.crowded);
+    if (player.moved || now - session.joinedAt > SPAWN.settleTime * 1000) session.settled = true;
+    else if (!close.length) session.crowdedAt = null;
+    else if (session.selfId) {
+      // Gdyby obaj odskoczyli naraz, trafiliby w to samo miejsce, więc pierwszy ustępuje ten z większym identyfikatorem.
+      session.crowdedAt ??= now;
+      if (close.every((o) => o.id < session.selfId) || now - session.crowdedAt > SPAWN.yieldTime) {
+        player.spawn(others);
+        session.settled = true;
+      }
     }
+  }
+
+  // ---------- walka ----------
+
+  // Trafia każdego, kogo widzimy w zasięgu. Skutek liczy trafiony, bo tylko on zna swój blok i życie.
+  function strike(heavy, attack) {
+    if (!session) return;
+    for (const target of alive()) {
+      const direction = aim(player.pos, player.view.yaw, target, attack.reach, attack.arc);
+      if (!direction) continue;
+      session.hitsGiven.set(target.id, performance.now());
+      session.net.sendEvent({ t: 'hit', to: target.id, heavy, dx: direction.x, dz: direction.z });
+    }
+  }
+
+  function receiveHit(id, { heavy, dx, dz }) {
+    const attack = attackOf(heavy), attacker = remotes.latest(id), now = performance.now();
+    if (!attacker || Math.hypot(attacker.x - player.pos.x, attacker.z - player.pos.z) > attack.reach + NETWORK.hitSlack) return;
+    if (now - (session.hitsTaken.get(id) ?? -Infinity) < attack.duration * 1000 * NETWORK.hitRate) return;
+    session.hitsTaken.set(id, now);
+    const result = player.takeHit(heavy, dx, dz);
+    if (!result) return;
+    session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken });
+    if (!result.killed) return;
+    session.killer = remotes.nameOf(id);
+    session.net.sendEvent({ t: 'death', by: id });
+    ui.toast(`${session.killer} zabija: ${session.profile.name}`);
+  }
+
+  function handleEvent(id, data) {
+    const event = parseEvent(data);
+    if (!event) return;
+    if (event.t === 'attack') remotes.showAttack(id, event.heavy);
+    if (event.t === 'hurt') remotes.showHit(id, event.blocked);
+    if (event.t === 'hit' && event.to === session.selfId) receiveHit(id, event);
+    if (event.t === 'death') {
+      const mine = event.by === session.selfId;
+      if (mine && performance.now() - (session.hitsGiven.get(id) ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
+      ui.toast(`${mine ? session.profile.name : remotes.nameOf(event.by)} zabija: ${remotes.nameOf(id)}`);
+    }
+  }
+
+  function showFight() {
+    const { fighter } = player;
+    ui.setVitals(session ? fighter : null);
+    ui.setDeath(session && fighter.dead ? { killer: session.killer, seconds: Math.ceil(fighter.deadLeft) } : null);
+    ui.setScores(session && scoresHeld && !ui.menuOpen
+      ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores()] : null);
   }
 
   // ---------- menu i mysz ----------
@@ -135,7 +203,7 @@ async function start() {
   function updateHint() {
     if (!session || ui.menuOpen) ui.setHint('');
     else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
-    else if (performance.now() < helpUntil) ui.setHint('WASD: ruch, mysz: kamera, Shift: chód, Esc: menu');
+    else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, prawy przycisk: blok, Tab: wyniki, Esc: menu');
     else ui.setHint('');
   }
 
@@ -150,6 +218,13 @@ async function start() {
     if (ui.menuOpen) resume();
     else pause();
   });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Tab' || !session || ui.menuOpen) return; // w menu Tab normalnie przechodzi między polami
+    e.preventDefault();
+    scoresHeld = true;
+  });
+  addEventListener('keyup', (e) => { if (e.code === 'Tab') scoresHeld = false; });
+  addEventListener('blur', () => { scoresHeld = false; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) player.stop(); });
 
   // W menu wiking stoi na polanie, w części okna, której nie zasłania panel.
@@ -168,7 +243,7 @@ async function start() {
     viking.root.visible = true;
     viking.root.position.set(0, ground, 0);
     viking.root.rotation.y += MENU_VIEW.spin * dt;
-    viking.update(dt, 0, 0);
+    viking.update(dt);
     camera.position.set(-0.6, ground + MENU_VIEW.height, narrow ? MENU_VIEW.narrowDistance : MENU_VIEW.distance);
     camera.lookAt(0, ground + MENU_VIEW.lookAt, 0);
   }
@@ -187,7 +262,16 @@ async function start() {
       island.update(time, viking.root.position, Math.PI);
     }
     updateHint();
+    showFight();
   };
+
+  // Przesuwa grę do chwili `now`, najwyżej o `limit` sekund, żeby po przerwie nie nadrabiać wszystkiego.
+  function advance(now, limit) {
+    let left = Math.min((now - last) / 1000, limit);
+    last = now;
+    if (game.paused) return;
+    for (; left > 0; left -= MAX_FRAME) step(Math.min(left, MAX_FRAME));
+  }
 
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -199,16 +283,13 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, ui, world, scene, camera, renderer, step, enter, leave, showNetworkError, paused: false,
+    player, viking, remotes, ui, world, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;
 
-  let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    if (!game.paused && dt > 0) step(dt);
+    advance(now, MAX_FRAME);
     renderer.render(scene, camera);
   });
 }

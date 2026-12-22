@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/stage1.mjs && node tests/stage2.mjs",
+    "test": "node tests/stage1.mjs && node tests/stage2.mjs && node tests/stage3.mjs",
     "test:net": "node tests/internet.mjs",
     "test:page": "node tests/published.mjs"
   },

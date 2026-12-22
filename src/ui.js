@@ -1,4 +1,5 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
+import { PLAYER } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { cleanName } from './remote.js';
 
@@ -50,7 +51,7 @@ export function takeMessage() {
 export function createUI(actions) {
   const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
-  let { name: savedName, color } = loadProfile(), createdRoom = '';
+  let { name: savedName, color } = loadProfile(), createdRoom = '', shownScores = '';
   nameInput.value = savedName;
 
   const profile = () => ({ name: cleanName(nameInput.value), color });
@@ -185,6 +186,54 @@ export function createUI(actions) {
     showHome,
     showPause: () => show('pause'),
     hideMenu: () => show(null),
+    // fighter: { health, stamina } albo null poza grą
+    setVitals(fighter) {
+      $('#vitals').hidden = !fighter;
+      if (!fighter) return;
+      for (const [name, max] of [['health', PLAYER.health], ['stamina', PLAYER.stamina]]) {
+        const value = Math.ceil(fighter[name]), bar = $(`#${name}`);
+        if (bar.dataset.value === String(value)) continue;
+        bar.dataset.value = value;
+        bar.setAttribute('aria-valuenow', value);
+        bar.firstElementChild.style.transform = `scaleX(${value / max})`;
+        bar.lastElementChild.textContent = value;
+      }
+    },
+    // Pasek staminy drga, gdy brakuje jej na cios.
+    showTired() {
+      $('#stamina').getAnimations().forEach((a) => a.cancel());
+      $('#stamina').animate([{ translate: '0' }, { translate: '-6px' }, { translate: '6px' }, { translate: '0' }], { duration: 180 });
+    },
+    // { killer, seconds } albo null
+    setDeath(death) {
+      $('#death').hidden = !death;
+      if (!death) return;
+      const text = `Odrodzenie za ${death.seconds} s`;
+      if ($('#death-time').textContent === text) return;
+      $('#death-by').textContent = `Zabija Cię: ${death.killer}`;
+      $('#death-time').textContent = text;
+    },
+    // rows: [{ name, color, kills, deaths, me }] albo null
+    setScores(rows) {
+      $('#scores').hidden = !rows;
+      if (!rows) return void (shownScores = '');
+      const key = JSON.stringify(rows);
+      if (key === shownScores) return;
+      shownScores = key;
+      const sorted = [...rows].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+      $('#scores tbody').replaceChildren(...sorted.map((p) => {
+        const row = document.createElement('tr'), name = document.createElement('td'), dot = document.createElement('i');
+        dot.style.background = PLAYER_COLORS[p.color].hex;
+        name.append(dot, p.name);
+        row.append(name, ...[p.kills, p.deaths].map((value) => {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          return cell;
+        }));
+        row.classList.toggle('me', Boolean(p.me));
+        return row;
+      }));
+    },
     setHint(text) {
       if ($('#hint').textContent === text && $('#hint').hidden === !text) return;
       $('#hint').hidden = !text;

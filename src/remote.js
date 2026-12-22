@@ -1,6 +1,7 @@
-// Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, pojawianie się i znikanie.
+// Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
-import { NETWORK, WORLD } from './config.js';
+import { POSE, PROTECTED, attackOf, swingClipTime } from './combat.js';
+import { NETWORK, PLAYER, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
@@ -8,6 +9,7 @@ import { heightAt } from './world.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const isCount = (v) => Number.isInteger(v) && v >= 0 && v < 100000;
 
 // Bez znaków sterujących i niewidocznych, bez powtórzonych spacji, najwyżej 16 znaków.
 export function cleanName(value) {
@@ -26,8 +28,9 @@ export function parseState(data) {
   if (!Array.isArray(data) || data.length !== 10 || !data.every((v) => Number.isFinite(v))) return null;
   const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths] = data;
   if (Math.hypot(x, z) > WORLD.wallRadius + 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
-  if (hp < 0 || hp > 100 || stamina < 0 || stamina > 100 || kills < 0 || deaths < 0) return null;
-  return { x, z, yaw: wrapAngle(yaw), vx, vz, anim, hp, stamina, kills, deaths };
+  if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2) return null;
+  if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;
+  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths };
 }
 
 // events: { onAppear(profile), onDisappear(profile), onChange() }
@@ -36,14 +39,15 @@ export function createRemotes(scene, events) {
 
   function entry(id) {
     if (!players.has(id))
-      players.set(id, { profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, x: 0, z: 0 });
+      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, dead: false, x: 0, z: 0 });
     return players.get(id);
   }
 
   const visible = () => [...players.values()].filter((p) => p.viking);
+  const profileOf = (p) => p?.profile ?? parseProfile(null);
 
   function appear(p) {
-    const { name, color } = p.profile ?? parseProfile(null);
+    const { name, color } = profileOf(p);
     p.viking = createViking(PLAYER_COLORS[color].hex);
     p.viking.setName(name);
     scene.add(p.viking.root);
@@ -54,11 +58,12 @@ export function createRemotes(scene, events) {
   function hide(p, silent = false) {
     p.states.length = 0;
     p.lastSeen = -Infinity;
+    p.swing = null;
     if (!p.viking) return;
     p.viking.dispose();
     p.viking = null;
     if (silent) return;
-    events.onDisappear(p.profile ?? parseProfile(null));
+    events.onDisappear(profileOf(p));
     events.onChange();
   }
 
@@ -84,9 +89,20 @@ export function createRemotes(scene, events) {
     }
     p.x = x;
     p.z = z;
+    p.dead = a.pose === POSE.dead;
+    if (p.swing) {
+      p.swing.time += dt;
+      if (p.dead || p.swing.time >= attackOf(p.swing.heavy).duration) p.swing = null;
+    }
     viking.root.position.set(x, heightAt(x, z), z);
     viking.root.rotation.y = yaw;
-    viking.update(dt, Math.hypot(vx, vz), wrapAngle(Math.atan2(vx, vz) - yaw));
+    viking.update(dt, {
+      speed: Math.hypot(vx, vz),
+      moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
+      swing: p.swing ? swingClipTime(p.swing.heavy, p.swing.time) : null,
+      blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, isProtected: a.isProtected,
+    });
+    viking.setHealth(a.hp);
     viking.fitName(camera.position.distanceTo(viking.root.position));
   }
 
@@ -115,6 +131,15 @@ export function createRemotes(scene, events) {
       if (players.has(id)) hide(players.get(id));
     },
 
+    // Zamach widać od razu, bez czekania na opóźnione stany.
+    showAttack(id, heavy) {
+      const p = players.get(id);
+      if (p?.viking) p.swing = { heavy, time: 0 };
+    },
+    showHit(id, blocked) {
+      players.get(id)?.viking?.showHit(blocked);
+    },
+
     update(dt, camera, now = performance.now()) {
       for (const p of players.values()) {
         if (now - p.lastSeen > PEER_TIMEOUT_MS) { // profil zostaje na wypadek powrotu
@@ -127,8 +152,16 @@ export function createRemotes(scene, events) {
       }
     },
 
-    positions: () => visible().map(({ x, z }) => ({ x, z })),
-    profiles: () => visible().map((p) => p.profile ?? parseProfile(null)),
+    // Postacie tak, jak je teraz widać na ekranie.
+    positions: () => visible().map(({ id, x, z, dead }) => ({ id, x, z, dead })),
+    profiles: () => visible().map(profileOf),
+    nameOf: (id) => profileOf(players.get(id)).name,
+    // Ostatni stan, jaki przyszedł, bez wygładzania.
+    latest: (id) => players.get(id)?.states.at(-1) ?? null,
+    scores: () => visible().map((p) => {
+      const { kills = 0, deaths = 0 } = p.states.at(-1) ?? {};
+      return { ...profileOf(p), kills, deaths };
+    }),
 
     clear() {
       for (const p of players.values()) hide(p, true);

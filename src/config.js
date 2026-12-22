@@ -36,10 +36,40 @@ export const PLAYER = {
   stamina: 100,
 };
 
+const DEGREES = Math.PI / 180;
+
+// hitAt i duration liczone od początku ciosu. push: droga odrzutu. blocked*: gdy cios trafi w tarczę.
+export const ATTACKS = {
+  light: {
+    damage: 15, stamina: 15, windup: 0, hitAt: 0.34, duration: 0.61, reach: 2.0, arc: 100 * DEGREES, push: 0.6,
+    blockedDamage: 0, blockedStamina: 12,
+  },
+  heavy: {
+    damage: 35, stamina: 40, windup: 0.5, hitAt: 0.59, duration: 0.86, reach: 2.4, arc: 120 * DEGREES, push: 1.4,
+    blockedDamage: 10, blockedStamina: 35,
+  },
+};
+
+export const COMBAT = {
+  blockArc: 140 * DEGREES, // blok chroni tylko od przodu
+  blockedPush: 1 / 3, // część odrzutu, która zostaje po bloku
+  pushFade: 6, // jak szybko gaśnie odrzut (1/s)
+  stun: 0.9, // ogłuszenie po przełamaniu gardy
+  windupSpeed: 0.4, // część prędkości w zamachu mocnego ataku
+  staminaRegen: 25,
+  staminaRegenBlocking: 8,
+  staminaDelay: 0.8, // przerwa po wydaniu staminy
+  healthRegen: 5,
+  healthDelay: 8, // przerwa po obrażeniach
+  respawnTime: 4,
+  protection: 2, // nietykalność po odrodzeniu
+};
+
 export const SPAWN = {
   points: 24, // miejsca startu dookoła brzegu
   inland: 2.5, // metry od wody
   crowded: 20, // bliżej niż tyle do innego gracza szukamy miejsca od nowa
+  yieldTime: 1500, // ms, tyle drugi gracz czeka, aż ustąpi pierwszy
   settleTime: 10, // przez tyle sekund po wejściu, o ile gracz jeszcze się nie ruszył
 };
 
@@ -50,11 +80,14 @@ export const NETWORK = {
   jump: 5, // metry, większy skok przestawia postać od razu
   maxSpeed: 25, // szybsze stany odrzucamy jako błędne
   maxStates: 40,
+  hitSlack: 3, // metry ponad zasięg ciosu, na ruch obu graczy w czasie opóźnienia sieci
+  hitRate: 0.5, // ciosy jednego gracza częściej niż co tę część trwania ataku są odrzucane
+  killWindow: 3000, // ms od naszego trafienia, w których śmierć liczy się jako nasze zabójstwo
   profileWait: 1000, // ms, potem gracz bez profilu pojawia się jako „Wiking”
 };
 
 export const NAME_TAG = {
-  y: 2.2,
+  y: 2.06, // dolna krawędź napisu
   size: 0.24, // wysokość napisu w metrach
   growFrom: 7, // od tej odległości napis rośnie, żeby dało się go przeczytać
   maxGrow: 3.5,
@@ -74,7 +107,8 @@ export const CAMERA = {
   distance: 4.4,
   minDistance: 0.25, // plecami do drzewa kamera podchodzi aż do głowy
   hideBodyDistance: 0.9, // bliżej niż tyle własna postać znika, żeby nie zasłaniać widoku
-  height: 1.7, // punkt nad stopami, na który patrzy kamera
+  height: 1.75, // punkt nad stopami, na który patrzy kamera
+  side: 0.6, // przesunięcie nad prawe ramię, żeby własna postać nie zasłaniała przeciwnika
   startPitch: 0.28,
   minPitch: -0.15,
   maxPitch: 1.1,
@@ -88,4 +122,10 @@ export const ANIMATION = {
   runStride: 2.9,
   blendTime: 0.12,
   maxLegTurn: 0.9, // największy skręt nóg przy chodzeniu bokiem
+  attackClip: { windup: 0.35, hit: 0.47, end: 0.85 }, // chwile w klipie Attack
+  hitTime: 0.15, // odchylenie i błysk po trafieniu
+  hitLean: 0.4,
+  fallTime: 0.6, // przewrócenie na plecy
+  lieHeight: 0.2, // żeby leżące ciało nie zapadało się w ziemię
+  blinkTime: 0.12,
 };

@@ -65,6 +65,16 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   const error = Math.hypot(real.x - shown.x, real.z - shown.z);
   check('ruch dochodzi', error < 0.02 && real.z > 0, `różnica ${(error * 100).toFixed(1)} cm`);
 
+  // Prawdziwy cios przez sieć: drugi gracz staje przed pierwszym i dostaje lekkim atakiem.
+  await a.evaluate(() => { __game.session.settled = true; __game.player.placeAt(0, 0, 0); });
+  await b.evaluate(() => { __game.player.placeAt(0, 1.5, Math.PI); });
+  await a.waitForTimeout(700);
+  const swung = Date.now();
+  await a.evaluate(() => { __game.player.attack(false); });
+  const landed = await a.waitForFunction(() => __game.remotes.scores().length && __game.remotes.latest(__game.remotes.positions()[0].id)?.hp === 85, null, { timeout: 4000 }).then(() => Date.now() - swung, () => null);
+  check('cios trafia przez sieć', landed !== null && (await b.evaluate(() => Math.round(__game.player.fighter.health))) === 85,
+    landed ? `atakujący widzi skutek po ${landed} ms, w tym 340 ms zamachu` : 'nie doszedł');
+
   // Kilka razy pod rząd, bo błąd powrotów potrafi ujawnić się dopiero przy drugim lub trzecim.
   const returns = [];
   for (let i = 0; i < 4; i++) {

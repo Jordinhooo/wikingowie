@@ -53,6 +53,15 @@
         <h3>Na wyspie</h3>
         <ul id="players"></ul>
         <button id="leave" type="button">Wyjdź z gry</button>
+        <h3>Sterowanie</h3>
+        <dl id="controls">
+          <dt>WASD</dt><dd>ruch</dd>
+          <dt>Shift</dt><dd>chód</dd>
+          <dt>Lewy przycisk</dt><dd>lekki atak</dd>
+          <dt>Scroll albo E</dt><dd>mocny atak</dd>
+          <dt>Prawy przycisk</dt><dd>blok, trzymaj</dd>
+          <dt>Tab</dt><dd>wyniki</dd>
+        </dl>
       </section>
     </main>
 
@@ -70,6 +79,20 @@
     </template>
 
     <div id="hud" hidden></div>
+    <div id="vitals" hidden>
+      <div id="health" class="bar" role="meter" aria-label="Życie" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+      <div id="stamina" class="bar" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+    </div>
+    <div id="death" role="status" hidden>
+      <p id="death-by"></p>
+      <p id="death-time"></p>
+    </div>
+    <div id="scores" hidden>
+      <table>
+        <thead><tr><th>Gracz</th><th>Zabójstwa</th><th>Śmierci</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
     <div id="toasts" role="status"></div>
     <div id="hint" role="status">Wczytywanie wyspy…</div>
     <script type="module" src="/src/main.js"></script>

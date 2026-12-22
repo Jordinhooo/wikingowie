@@ -68,6 +68,10 @@ button.primary:hover { background: #ecbb45; }
 .invite { display: grid; gap: 12px; }
 .room-code { font: 700 40px/1.1 ui-monospace, Consolas, monospace; letter-spacing: 0.12em; }
 
+#controls { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+#controls dt { font-weight: 600; }
+#controls dd { margin: 0; color: var(--muted); }
+
 #players { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 #players li { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
 #players i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.35); }
@@ -77,8 +81,28 @@ button.primary:hover { background: #ecbb45; }
 #hud, #hint, .toast { background: rgb(29 37 43 / 0.85); border-radius: 6px; }
 #hud { position: fixed; left: 16px; top: 16px; padding: 6px 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; }
 #menu:not([hidden]) ~ #hud { display: none; }
+
+#vitals { position: fixed; left: 50%; bottom: 24px; width: min(360px, calc(100vw - 32px)); transform: translateX(-50%); display: grid; gap: 6px; }
+.bar { position: relative; height: 24px; overflow: hidden; border-radius: 5px; background: rgb(29 37 43 / 0.85); }
+.bar i { position: absolute; inset: 0; transform-origin: left; background: #c93f2d; }
+.bar b { position: relative; display: block; font-size: 14px; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgb(0 0 0 / 0.7); }
+#stamina { height: 18px; }
+#stamina i { background: #b98512; }
+#stamina b { font-size: 12px; line-height: 18px; }
+
+#death { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 16px 28px; border-radius: 8px; background: rgb(29 37 43 / 0.9); text-align: center; }
+#death-by { font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+#death-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#scores { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 20px 24px; border-radius: 8px; background: rgb(29 37 43 / 0.94); }
+#scores table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#scores th { padding: 0 0 8px 28px; color: var(--muted); font-size: 14px; font-weight: 600; text-align: right; }
+#scores td { padding: 6px 0 6px 28px; border-top: 1px solid var(--line); text-align: right; }
+#scores :is(th, td):first-child { padding-left: 0; min-width: 190px; text-align: left; }
+#scores .me { font-weight: 700; }
+#scores i { display: inline-block; width: 12px; height: 12px; margin-right: 10px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.35); }
 #hint {
-  position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); width: max-content;
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content;
   max-width: calc(100vw - 32px); padding: 10px 18px; font-weight: 500; text-align: center; pointer-events: none;
 }
 #toasts { position: fixed; right: 16px; top: 16px; display: grid; gap: 8px; justify-items: end; max-width: min(360px, calc(100vw - 32px)); pointer-events: none; }
