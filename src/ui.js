@@ -244,6 +244,14 @@ export function createUI(actions, { volume, muted }) {
         bar.lastElementChild.textContent = value;
       }
     },
+    // draw: napięcie łuku 0-1 albo null, gdy celownika ma nie być. Kółko zaciska się aż do pełnego napięcia.
+    setCrosshair(draw) {
+      const cross = $('#crosshair');
+      cross.hidden = draw === null;
+      if (draw === null) return;
+      cross.style.setProperty('--ring', `${Math.round(44 - 26 * draw)}px`);
+      cross.classList.toggle('full', draw === 1);
+    },
     // Pasek staminy drga, gdy brakuje jej na cios.
     showTired() {
       $('#stamina').getAnimations().forEach((a) => a.cancel());

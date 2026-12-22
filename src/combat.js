@@ -5,7 +5,7 @@ import { ANIMATION, COMBAT, JUMP, PLAYER, WEAPONS } from './config.js';
 export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5 };
 export const PROTECTED = 8; // dodawane do pozy, gdy postać jest nietykalna
 
-export const attackOf = (heavy, weapon = 'sword') => WEAPONS[weapon][heavy ? 'heavy' : 'light'];
+export const attackOf = (heavy, weapon = 'sword') => WEAPONS[weapon].shot ?? WEAPONS[weapon][heavy ? 'heavy' : 'light'];
 export const isWeapon = (key) => typeof key === 'string' && Object.hasOwn(WEAPONS, key) && WEAPONS[key].ready;
 
 // Kierunek od `from` do celu, gdy cel jest w zasięgu, w kącie ciosu i na podobnej wysokości. W przeciwnym razie null.
@@ -18,12 +18,16 @@ export function aim(from, yaw, to, reach, arc) {
   return direction.x * facing.x + direction.z * facing.z >= Math.cos(arc / 2) ? direction : null;
 }
 
+// Siła strzału 0-1 z czasu napinania i liczba z zakresu [od, do] dla tej siły.
+export const drawPower = (time, { windup, fullDraw } = WEAPONS.bow.shot) => Math.min(1, Math.max(0, (time - windup) / (fullDraw - windup)));
+export const byPower = ([from, to], power) => from + (to - from) * power;
+
 // Moment klipu Attack. Zamach dochodzi do uniesionej broni i tam czeka, cios rusza z tego miejsca.
 // Ruchy włóczni i topora liczą się na tej samej skali, więc trafienie zawsze wypada w chwili clip.hit.
 export function swingClipTime({ heavy, phase, time, weapon }) {
-  const { windup, hitAt, duration } = attackOf(heavy, weapon), clip = ANIMATION.attackClip;
+  const { windup, fullDraw = windup, hitAt, duration } = attackOf(heavy, weapon), clip = ANIMATION.attackClip;
   const between = (a, b, k) => a + (b - a) * Math.min(1, k);
-  if (phase === 'windup') return between(0, clip.windup, time / windup);
+  if (phase === 'windup') return between(0, clip.windup, time / fullDraw);
   if (time <= hitAt) return between(clip.windup, clip.hit, time / hitAt);
   return between(clip.hit, clip.end, (time - hitAt) / (duration - hitAt));
 }
@@ -90,7 +94,7 @@ export function createFighter() {
 
     // Zaczyna zamach. Staminę pobiera dopiero cios. 'started', 'tired' (za mało staminy) albo 'busy'
     startWindup(heavy) {
-      if (helpless() || lockLeft > 0 || swing) return 'busy';
+      if (helpless() || lockLeft > 0 || swing || (heavy && WEAPONS[weapon].shot)) return 'busy'; // łuk nie ma mocnego ataku
       if (fighter.stamina < ownAttack(heavy).stamina) return 'tired';
       blocking = false;
       swing = { weapon, heavy, phase: 'windup', time: 0 };
@@ -113,7 +117,7 @@ export function createFighter() {
       return 'started';
     },
 
-    // released i hit: { heavy } w chwili wyprowadzenia ciosu i w chwili trafienia, respawned: true w chwili odrodzenia
+    // released: { heavy, power } i hit: { heavy } w chwili wyprowadzenia ciosu i w chwili trafienia, respawned: true w chwili odrodzenia
     update(dt, { block = false, holding = false, grounded = true } = {}) {
       const result = { released: null, hit: null, respawned: false };
       if (deadLeft > 0) {
@@ -133,35 +137,40 @@ export function createFighter() {
       if (swing) {
         const { heavy } = swing, attack = ownAttack(heavy);
         let before = swing.time;
+        const power = attack.ranged ? drawPower(before + dt, attack) : 0;
         swing.time += dt;
         if (winding() && !holding && swing.time >= attack.windup) {
           // Po krótkim kliknięciu cios rusza dokładnie z końcem zamachu, a po trzymaniu od razu w tej klatce.
           swing = { weapon, heavy, phase: 'strike', time: before >= attack.windup ? dt : swing.time - attack.windup };
           before = 0;
           spend(attack.stamina);
-          result.released = { heavy };
+          result.released = { heavy, power };
         }
         if (swing.phase === 'strike') {
-          if (before < attack.hitAt && swing.time >= attack.hitAt) result.hit = { heavy };
+          if (!attack.ranged && before < attack.hitAt && swing.time >= attack.hitAt) result.hit = { heavy };
           if (swing.time >= attack.duration) swing = null;
         }
       }
 
-      blocking = block && grounded && !swing && stunLeft === 0;
+      blocking = block && grounded && !swing && stunLeft === 0 && !WEAPONS[weapon].shot;
       if (!winding() && sinceSpend > COMBAT.staminaDelay)
         fighter.stamina = Math.min(PLAYER.stamina, fighter.stamina + (blocking ? COMBAT.staminaRegenBlocking : COMBAT.staminaRegen) * dt);
       if (sinceHurt > COMBAT.healthDelay) fighter.health = Math.min(PLAYER.health, fighter.health + COMBAT.healthRegen * dt);
       return result;
     },
 
-    // (dx, dz): kierunek od atakującego do nas, yaw: dokąd patrzymy, by: broń atakującego. Zwraca null, gdy cios nic nie robi.
-    takeHit(heavy, dx, dz, yaw, by = 'sword') {
+    // (dx, dz): kierunek od atakującego do nas, yaw: dokąd patrzymy, by: broń atakującego, power: siła strzału z łuku.
+    // Zwraca null, gdy cios nic nie robi.
+    takeHit(heavy, dx, dz, yaw, by = 'sword', power = 0) {
       if (deadLeft > 0 || protectedLeft > 0) return null;
       const attack = attackOf(heavy, by), { shield, blockPass } = WEAPONS[weapon];
       const covered = blocking && -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) >= Math.cos(COMBAT.blockArc / 2);
-      const blocked = covered && fighter.stamina >= attack.blockedStamina, broken = covered && !blocked;
-      const damage = !blocked ? attack.damage : shield ? attack.blockedDamage : attack.damage * blockPass;
-      if (covered) spend(blocked ? attack.blockedStamina : fighter.stamina);
+      const strength = attack.ranged ? Math.round(byPower(attack.damage, power)) : attack.damage;
+      // Strzała nie przełamuje gardy, najwyżej zabiera resztę staminy.
+      const cost = attack.ranged ? Math.min(fighter.stamina, attack.blockedStamina) : attack.blockedStamina;
+      const blocked = covered && fighter.stamina >= cost, broken = covered && !blocked;
+      const damage = !blocked ? strength : shield ? attack.blockedDamage : strength * blockPass;
+      if (covered) spend(blocked ? cost : fighter.stamina);
       if (damage > 0) sinceHurt = 0;
       fighter.health = Math.max(0, fighter.health - damage);
       if (!blocked) shove(dx, dz, attack.push); // blokujący stoi, odrzuci się atakujący
@@ -201,6 +210,7 @@ export function createFighter() {
 
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const isFlag = (v) => typeof v === 'boolean';
+const isNumber = (v) => Number.isInteger(v) && v >= 0 && v < 1e9;
 
 // Zdarzenie z sieci albo null, gdy cokolwiek się nie zgadza.
 export function parseEvent(data) {
@@ -208,6 +218,12 @@ export function parseEvent(data) {
   const { t, heavy, weapon, to, dx, dz, by, dmg, blocked, broken } = data;
   if (t === 'windup' || t === 'strike') return isFlag(heavy) ? { t, heavy } : null;
   if (t === 'cancel') return { t };
+  if (t === 'shot') {
+    const { n, x, y, z, vx, vy, vz } = data, { speed } = WEAPONS.bow.shot;
+    if (!isNumber(n) || ![x, y, z, vx, vy, vz].every((v) => Number.isFinite(v))) return null;
+    const v = Math.hypot(vx, vy, vz);
+    return v > speed[0] - 0.1 && v < speed[1] + 0.1 ? { t, n, x, y, z, vx, vy, vz, power: Math.min(1, Math.max(0, (v - speed[0]) / (speed[1] - speed[0]))) } : null;
+  }
   if (t === 'death') return isId(by) ? { t, by } : null;
   if (t === 'hurt') {
     const valid = isId(by) && Number.isFinite(dmg) && dmg >= 0 && dmg <= PLAYER.health && isFlag(blocked) && isFlag(broken);
@@ -215,8 +231,9 @@ export function parseEvent(data) {
   }
   if (t === 'hit') {
     if (!isFlag(heavy) || !isWeapon(weapon) || !isId(to) || !Number.isFinite(dx) || !Number.isFinite(dz)) return null;
-    const length = Math.hypot(dx, dz);
-    return length > 0.5 && length < 1.5 ? { t, to, weapon, heavy, dx: dx / length, dz: dz / length } : null;
+    const length = Math.hypot(dx, dz), { arrow = null } = data;
+    if (weapon === 'bow' ? !isNumber(arrow) : arrow !== null) return null;
+    return length > 0.5 && length < 1.5 ? { t, to, weapon, arrow, heavy, dx: dx / length, dz: dz / length } : null;
   }
   return null;
 }

@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { ANIMATION, NAME_TAG, PLAYER } from './config.js';
 import { recolor } from './lowpoly.js';
-import { WEAPON_MODELS, WEAPON_MOVES } from './weapons.js';
+import { BOW_STRING, WEAPON_MODELS, WEAPON_MOVES, makeArrow } from './weapons.js';
 
 const { clamp, damp, lerp } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
@@ -14,6 +14,7 @@ const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#4
 const IN_HAND = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0));
 const weaponGeometries = {};
 const weaponGeometry = (key) => (weaponGeometries[key] ??= WEAPON_MODELS[key]().applyMatrix4(IN_HAND));
+let nockedArrow = null;
 let model = null, layers = null;
 
 // Każdy klip dzielimy na nogi i resztę ciała, żeby dało się bić i blokować w biegu.
@@ -140,6 +141,17 @@ export function createViking(teamHex) {
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
   const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
   held.castShadow = held.receiveShadow = true;
+  // Cięciwa i strzała w układzie dłoni z łukiem.
+  const string = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.LineBasicMaterial({ color: '#efe9d6' }));
+  const nocked = new THREE.Mesh(undefined, held.material);
+  string.frustumCulled = false;
+  function drawString(pull) {
+    const nock = BOW_STRING.x - pull, points = string.geometry.attributes.position;
+    [[BOW_STRING.x, BOW_STRING.y], [nock, 0], [BOW_STRING.x, -BOW_STRING.y]].forEach(([x, y], i) => points.setXYZ(i, ...point.set(x, y, 0).applyMatrix4(IN_HAND)));
+    points.needsUpdate = true;
+    nocked.position.set(nock + 0.72, 0.03, 0.02).applyMatrix4(IN_HAND);
+  }
+  const point = new THREE.Vector3();
   const arms = { hand: new THREE.Vector3(), shaft: new THREE.Vector3(0, 0, 1), axis: new THREE.Vector3(1, 0, 0), gap: 0.2, twist: 0, lean: 0 };
   let moves = null;
 
@@ -153,11 +165,17 @@ export function createViking(teamHex) {
 
   function setWeapon(key) {
     held.removeFromParent();
+    held.clear();
     hidden.clear();
     moves = WEAPON_MOVES[key] ?? null;
     if (!moves) return;
     held.geometry = weaponGeometry(key);
-    handR.add(held);
+    (moves.bow ? handL : handR).add(held);
+    if (moves.bow) {
+      nocked.geometry = nockedArrow ??= makeArrow().applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2)); // wzdłuż przedramienia
+      held.add(string, nocked);
+      drawString(0);
+    }
     setArms(moves.hold, 1);
     for (const mesh of originals.keys()) if (mesh.name === 'Sword' || (moves.twoHanded && mesh.name === 'Shield')) hidden.add(mesh);
   }
@@ -169,7 +187,7 @@ export function createViking(teamHex) {
   }
 
   // Ustawia bark i łokieć tak, żeby dłoń trafiła w punkt `goal`. bend: w którą stronę wypada łokieć.
-  const point = new THREE.Vector3(), from = new THREE.Vector3(), toward = new THREE.Vector3(), elbow = new THREE.Vector3(), restDirection = new THREE.Vector3();
+  const from = new THREE.Vector3(), toward = new THREE.Vector3(), elbow = new THREE.Vector3(), restDirection = new THREE.Vector3();
   const parentTurn = new THREE.Quaternion(), wanted = new THREE.Quaternion(), basis = new THREE.Matrix4();
   function aimBone(bone, tip, direction, weight) {
     bone.parent.getWorldQuaternion(parentTurn).invert();
@@ -193,21 +211,27 @@ export function createViking(teamHex) {
   const rootTurn = new THREE.Quaternion(), goal = new THREE.Vector3(), shaft = new THREE.Vector3(), edge = new THREE.Vector3(), across = new THREE.Vector3();
   function poseWeapon(dt, swing, heavySwing) {
     if (!moves) return;
-    const target = swing !== null ? frameAt(moves[heavySwing ? 'heavy' : 'light'], swing) : guard > 0 && moves.block ? moves.block : moves.hold;
+    const target = swing !== null ? frameAt((heavySwing && moves.heavy) || moves.light, swing) : guard > 0 && moves.block ? moves.block : moves.hold;
     // Cios jedzie dokładnie po torze, a przejścia między postawami są łagodne.
     setArms(target, 1 - Math.exp(-dt / (swing !== null && swing > ANIMATION.attackClip.windup ? 0.012 : 0.05)));
-    const weight = moves.twoHanded ? 1 : strike;
+    const weight = moves.twoHanded && !moves.bow ? 1 : strike;
+    if (moves.bow) {
+      const drawing = swing !== null && swing <= ANIMATION.attackClip.windup;
+      nocked.visible = drawing;
+      drawString(drawing ? Math.max(0, arms.gap - 0.39) * weight : 0);
+    }
     if (weight === 0) return;
     spine.quaternion.premultiply(turn.setFromAxisAngle(SIDE, arms.lean * weight));
     chest.quaternion.premultiply(turn.setFromAxisAngle(UP, arms.twist * weight));
     head.quaternion.premultiply(turn.setFromAxisAngle(UP, -arms.twist * weight * 0.8)); // wzrok zostaje na celu
     root.updateMatrixWorld(true);
     root.getWorldQuaternion(rootTurn);
-    const sway = moves.twoHanded ? 0.018 * Math.sin(phase * Math.PI * 4) * clamp(shownSpeed / PLAYER.walkSpeed, 0, 1) : 0;
+    const sway = moves.twoHanded && !moves.bow ? 0.018 * Math.sin(phase * Math.PI * 4) * clamp(shownSpeed / PLAYER.walkSpeed, 0, 1) : 0;
     goal.copy(arms.hand).applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
     goal.y += sway;
     shaft.copy(arms.shaft).normalize().applyQuaternion(rootTurn);
     edge.copy(arms.axis).applyQuaternion(rootTurn).cross(shaft).normalize();
+    if (moves.bow) return poseArcher(weight);
     reach(armR, forearmR, handR, goal, point.set(-0.7, -0.6, -0.4).applyQuaternion(rootTurn), weight);
     across.crossVectors(shaft, edge); // dłoń: +Z wzdłuż trzonka, -Y w stronę ostrza
     basis.makeBasis(across, edge.negate(), shaft);
@@ -216,12 +240,23 @@ export function createViking(teamHex) {
     if (moves.twoHanded) reach(armL, forearmL, handL, goal.addScaledVector(shaft, -arms.gap), point.set(0.7, -0.6, -0.3).applyQuaternion(rootTurn), 1);
   }
 
+  // Lewa ręka trzyma łuk przed sobą, prawa cofa cięciwę do policzka.
+  function poseArcher(weight) {
+    edge.set(0, 0, 1).applyQuaternion(rootTurn);
+    reach(armL, forearmL, handL, goal, point.set(0.8, -0.4, 0).applyQuaternion(rootTurn), weight);
+    across.crossVectors(shaft, edge);
+    basis.makeBasis(across, point.copy(edge).negate(), shaft);
+    forearmL.getWorldQuaternion(parentTurn).invert();
+    handL.quaternion.slerp(wanted.setFromRotationMatrix(basis).premultiply(parentTurn), weight);
+    reach(armR, forearmR, handR, goal.addScaledVector(edge, -arms.gap), point.set(-0.8, 0.1, -0.5).applyQuaternion(rootTurn), weight);
+  }
+
   const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land', siła 0-1)
 
   function setWeights(moving, running) {
     const still = 1 - moving, calm = 1 - strike, free = calm * (1 - guard);
     // Klipy ciosu i bloku górą ciała są dla miecza i tarczy, inne bronie układają ramiona kodem.
-    const cut = moves ? 0 : strike, cover = moves?.twoHanded ? 0 : (1 - cut) * guard, rest = 1 - cut - cover;
+    const cut = moves ? 0 : strike, cover = moves?.twoHanded ? 0 /* bez tarczy */ : (1 - cut) * guard, rest = 1 - cut - cover;
     upper.attack.setEffectiveWeight(cut);
     upper.block.setEffectiveWeight(cover);
     upper.idle.setEffectiveWeight(rest * still);
@@ -272,6 +307,8 @@ export function createViking(teamHex) {
       setName('');
       freeGeometries();
       for (const material of materials.values()) material.dispose();
+      string.geometry.dispose();
+      string.material.dispose();
       mixer.stopAllAction();
       root.traverse((o) => o.skeleton?.dispose());
     },

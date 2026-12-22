@@ -187,6 +187,38 @@ export function insideSolid(x, y, z, margin = 0) {
   return solids.covers.some((cover) => cover(x, y, z, margin));
 }
 
+// Widoczny kształt drzew i kamieni przy skali 1, według lowpoly.js. Strzały wbijają się w to, co widać,
+// a nie w szersze koła kolizji, które trzymają gracza z dala od gałęzi.
+const PINE_CONES = [[0.75, 1.5, 1.25], [1.65, 1.4, 1], [2.5, 1.3, 0.7]]; // dół, wysokość, promień
+const OAK_CROWN = [[1.1, 0, 2.5, 0], [0.8, 0.75, 2.1, 0.2], [0.75, -0.65, 2.2, -0.25], [0.7, 0.1, 3.2, 0.1]]; // promień, środek
+const VISIBLE = {
+  pine: (x, y, z) => { const r = Math.hypot(x, z); return (y < 1.3 && r < 0.2) || PINE_CONES.some(([low, height, wide]) => y > low && r < 0.9 * wide * (1 - (y - low) / height)); },
+  oak: (x, y, z) => (y < 1.9 && Math.hypot(x, z) < 0.22) || OAK_CROWN.some(([r, cx, cy, cz]) => Math.hypot(x - cx, (y - cy) / 0.85, z - cz) < 0.92 * r),
+  rock: (x, y, z) => Math.hypot(x / 1.2, (y - 0.2) / 0.7, z) < 0.58,
+};
+const NARROW = 0.7; // postacie niezależne: strzała tkwi w ciele, nie obok
+
+// Czy w tym punkcie strzała już w czymś tkwi.
+export function arrowBlocked(x, y, z) {
+  if (y <= heightAt(x, z)) return true;
+  for (const o of solids.circles) {
+    const dx = x - o.x, dz = z - o.z, reach = Math.hypot(dx, dz);
+    if (!o.kind) {
+      if (y < o.top && reach < o.radius * NARROW) return true;
+      continue;
+    }
+    if (reach > 1.7 * o.scale) continue;
+    const sin = Math.sin(o.turn), cos = Math.cos(o.turn), base = heightAt(o.x, o.z) - OBSTACLES[o.kind].sink * o.scale;
+    if (VISIBLE[o.kind]((dx * cos - dz * sin) / o.scale, (y - base) / o.scale, (dx * sin + dz * cos) / o.scale)) return true;
+  }
+  for (const b of solids.boxes) {
+    if (y > b.top || y < b.bottom) continue;
+    const local = intoBox(b, x, z);
+    if (Math.abs(local.x) < b.halfX && Math.abs(local.z) < b.halfZ) return true;
+  }
+  return solids.covers.some((cover) => cover(x, y, z, -0.05));
+}
+
 // Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie.
 export function clearDistance(from, dir, max) {
   const step = 0.1, margin = 0.15;

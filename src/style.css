@@ -95,6 +95,13 @@ button.primary:hover { background: #ecbb45; }
 #stamina i { background: #b98512; }
 #stamina b { font-size: 12px; line-height: 18px; }
 
+#crosshair { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8); pointer-events: none; }
+#crosshair::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: var(--ring); height: var(--ring); transform: translate(-50%, -50%);
+  border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 26 32 / 0.6), inset 0 0 0 1px rgb(20 26 32 / 0.6);
+}
+#crosshair.full::after { border-color: var(--gold); }
+
 #death { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 16px 28px; border-radius: 8px; background: rgb(29 37 43 / 0.9); text-align: center; }
 #death-by { font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
 #death-time { color: var(--muted); font-variant-numeric: tabular-nums; }

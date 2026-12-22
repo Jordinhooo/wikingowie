@@ -24,13 +24,13 @@ export function pickSpawn(others) {
   return best;
 }
 
-// events: { getOthers(): [{ x, z }] żywych graczy, onWindup(heavy), onStrike(heavy): cios wyprowadzony,
+// events: { getOthers(): [{ x, z }] żywych graczy, onWindup(heavy), onStrike(heavy, power): cios wyprowadzony albo strzał,
 //   onHit(heavy, attack): chwila trafienia, onCancel(), onTired(), onRespawn() }
 export function createPlayer(viking, camera, canvas, events) {
   const pos = new THREE.Vector3(), vel = { x: 0, z: 0 }, view = { yaw: 0, pitch: CAMERA.startPitch };
   const keys = new Set(), head = new THREE.Vector3(), target = new THREE.Vector3(), fighter = createFighter();
   const back = new THREE.Vector3(), right = new THREE.Vector3();
-  let bodyYaw = 0, cameraDistance = CAMERA.distance, cameraSide = CAMERA.side, active = false, moved = false, blockHeld = false;
+  let bodyYaw = 0, cameraDistance = CAMERA.distance, cameraSide = CAMERA.side, cameraReach = CAMERA.distance, active = false, moved = false, blockHeld = false;
   let heldBy = null; // przycisk, który trzyma zamach
   let grounded = true, riseSpeed = 0;
 
@@ -198,12 +198,13 @@ export function createPlayer(viking, camera, canvas, events) {
 
   function updateCamera(dt) {
     const comeBack = (value, free) => Math.min(free, damp(value, free, CAMERA.returnSpeed, dt)); // przy drzewie od razu bliżej, potem płynnie z powrotem
+    cameraReach = damp(cameraReach, fighter.weapon === 'bow' && fighter.winding ? CAMERA.aimDistance : CAMERA.distance, 9, dt);
     head.set(pos.x, damp(head.y, pos.y + CAMERA.height, 14, dt), pos.z);
     right.set(-Math.cos(view.yaw), 0, Math.sin(view.yaw));
     cameraSide = comeBack(cameraSide, clearDistance(head, right, CAMERA.side));
     target.copy(head).addScaledVector(right, cameraSide);
     back.set(-Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), -Math.cos(view.yaw) * Math.cos(view.pitch));
-    const free = Math.max(CAMERA.minDistance, clearDistance(target, back, CAMERA.distance));
+    const free = Math.max(CAMERA.minDistance, clearDistance(target, back, cameraReach));
     cameraDistance = comeBack(cameraDistance, free);
     camera.position.copy(target).addScaledVector(back, cameraDistance);
     const ground = Math.max(0, heightAt(camera.position.x, camera.position.z));
@@ -244,8 +245,8 @@ export function createPlayer(viking, camera, canvas, events) {
       moved = false;
     },
     // Cios od gracza z kierunku (dx, dz). Zwraca skutek albo null.
-    takeHit(heavy, dx, dz, by) {
-      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw, by);
+    takeHit(heavy, dx, dz, by, power) {
+      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw, by, power);
       if (result) viking.showHit(result.blocked);
       if (winding && !fighter.winding) cancelAttack(); // ogłuszenie i śmierć opuszczają miecz
       return result;
@@ -264,7 +265,7 @@ export function createPlayer(viking, camera, canvas, events) {
     update(dt) {
       const { released, hit, respawned } = fighter.update(dt, { block: blockHeld, holding: heldBy !== null, grounded });
       if (respawned) events.onRespawn();
-      if (released) events.onStrike(released.heavy);
+      if (released) events.onStrike(released.heavy, released.power);
       updateMovement(dt);
       if (hit) events.onHit(hit.heavy, attackOf(hit.heavy, fighter.weapon));
       updateCamera(dt);

@@ -1,7 +1,8 @@
 // Start gry, główna pętla, wejście do pokoju i wyjście z niego oraz wymiana ciosów z innymi graczami.
 import * as THREE from 'three';
-import { aim, attackOf, parseEvent } from './combat.js';
-import { CAMERA, MENU_VIEW, NETWORK, SMITH, SPAWN } from './config.js';
+import { createArrows } from './arrows.js';
+import { aim, attackOf, byPower, drawPower, parseEvent } from './combat.js';
+import { ARROW, CAMERA, MENU_VIEW, NETWORK, SMITH, SPAWN, WEAPONS } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
 import { createSmith } from './npc.js';
@@ -51,7 +52,7 @@ async function start() {
     else if (broken) sound.play('guardBreak', at);
     else sound.play(damage > attackOf(false).damage ? 'hurtHeavy' : 'hurtLight', at);
   }
-  const swingSound = (heavy, weapon) => (heavy || weapon === 'axe' ? 'swingHeavy' : 'swingLight');
+  const swingSound = (heavy, weapon) => (weapon === 'bow' ? 'bowShot' : heavy || weapon === 'axe' ? 'swingHeavy' : 'swingLight');
   const placeOf = (id) => remotes.positions().find((p) => p.id === id);
 
   const remotes = createRemotes(scene, {
@@ -65,9 +66,10 @@ async function start() {
   const player = createPlayer(viking, camera, canvas, {
     getOthers: alive,
     onWindup: (heavy) => session?.net.sendEvent({ t: 'windup', heavy }),
-    onStrike(heavy) {
+    onStrike(heavy, power) {
       session?.net.sendEvent({ t: 'strike', heavy });
       sound.play(swingSound(heavy, player.fighter.weapon));
+      if (player.fighter.weapon === 'bow') shoot(power);
     },
     onCancel: () => session?.net.sendEvent({ t: 'cancel' }),
     onHit: hitTargets,
@@ -76,6 +78,11 @@ async function start() {
       player.spawn(alive());
       sound.play('respawn');
     },
+  });
+  const arrows = createArrows(scene, {
+    getTargets: alive,
+    onHit: arrowHit,
+    onStick: ({ x, y, z }) => sound.play('arrowStick', { x, y, z }),
   });
   viking.listeners.onMove = (kind, strength) => soundMove(kind, null, strength);
   const ui = createUI({
@@ -99,7 +106,7 @@ async function start() {
 
   function enter({ name, color, room }) {
     if (session) return;
-    const current = { room, profile: { name, color, weapon: player.fighter.weapon }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map() };
+    const current = { room, profile: { name, color, weapon: player.fighter.weapon }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map(), arrowCount: 0, shots: new Map() };
     // Spóźnione wiadomości z pokoju, z którego już wyszliśmy, są pomijane.
     const live = (handler) => (...args) => { if (session === current) handler(...args); };
     session = current;
@@ -188,12 +195,60 @@ async function start() {
     }
   }
 
+  // Punkt pod celownikiem: pierwsza przeszkoda, gracz albo miejsce daleko przed nami.
+  function aimPoint() {
+    const look = camera.getWorldDirection(new THREE.Vector3()), point = new THREE.Vector3(), targets = alive();
+    const start = camera.position.distanceTo(player.pos) + 0.5; // pomija to, co jest między kamerą a nami
+    for (let d = start; d < ARROW.aimRange; d += 0.2) {
+      const { x, y, z } = point.copy(camera.position).addScaledVector(look, d);
+      if (world.arrowBlocked(x, y, z)) break;
+      if (targets.some((t) => Math.hypot(t.x - x, t.z - z) < ARROW.bodyRadius && y > t.y && y < t.y + ARROW.bodyHeight)) break;
+    }
+    return point;
+  }
+
+  // Strzała rusza od klatki piersiowej w stronę celownika i dalej opada, więc z daleka trzeba celować wyżej.
+  function shoot(power) {
+    if (!session) return;
+    const { x, y, z } = player.pos, from = new THREE.Vector3(x, y + ARROW.startHeight, z), direction = aimPoint().sub(from).normalize();
+    const speed = byPower(WEAPONS.bow.shot.speed, power), round = (v) => Math.round(v * 1000) / 1000, n = ++session.arrowCount;
+    const shot = { n, x: round(from.x), y: round(from.y), z: round(from.z), vx: round(direction.x * speed), vy: round(direction.y * speed), vz: round(direction.z * speed) };
+    arrows.spawn({ ...shot, key: `ja:${n}`, number: n, mine: true });
+    session.net.sendEvent({ t: 'shot', ...shot });
+  }
+
+  // Nasza strzała kogoś dosięgła. Obrażenia i blok policzy trafiony.
+  function arrowHit(target, { number, vel }) {
+    const flat = Math.hypot(vel.x, vel.z) || 1;
+    session?.hitsGiven.set(target.id, { at: performance.now(), heavy: false, bounced: true }); // blok strzały nie odrzuca łucznika
+    session?.net.sendEvent({ t: 'hit', to: target.id, weapon: 'bow', arrow: number, heavy: false, dx: vel.x / flat, dz: vel.z / flat });
+  }
+
+  function receiveShot(id, { n, power, ...shot }) {
+    const archer = remotes.latest(id), key = `${id}:${n}`, now = performance.now();
+    if (!archer || session.shots.has(key) || Math.hypot(archer.x - shot.x, archer.z - shot.z) > NETWORK.hitSlack) return;
+    for (const [old, { at }] of session.shots) if (now - at > 2000 * ARROW.life) session.shots.delete(old);
+    session.shots.set(key, { at: now, power, used: false });
+    arrows.spawn({ ...shot, key });
+  }
+
+  // Jedna strzała rani raz, a jej siłę znamy z wystrzału, nie z wiadomości o trafieniu.
+  function receiveArrow(id, { arrow, dx, dz }) {
+    const shot = session.shots.get(`${id}:${arrow}`);
+    if (!shot || shot.used) return;
+    shot.used = true;
+    applyHit(id, player.takeHit(false, dx, dz, 'bow', shot.power));
+  }
+
   function receiveHit(id, { weapon, heavy, dx, dz }) {
     const attack = attackOf(heavy, weapon), attacker = remotes.latest(id), now = performance.now();
     if (!attacker || Math.hypot(attacker.x - player.pos.x, attacker.z - player.pos.z) > attack.reach + NETWORK.hitSlack) return;
     if (now - (session.hitsTaken.get(id) ?? -Infinity) < (attack.windup + attack.duration) * 1000 * NETWORK.hitRate) return;
     session.hitsTaken.set(id, now);
-    const result = player.takeHit(heavy, dx, dz, weapon);
+    applyHit(id, player.takeHit(heavy, dx, dz, weapon));
+  }
+
+  function applyHit(id, result) {
     if (!result) return;
     session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken });
     soundHit(result, null);
@@ -229,7 +284,11 @@ async function start() {
       remotes.showHit(id, event.blocked);
       if (event.blocked && event.by === session.selfId) bounceOff(id);
     }
-    if (event.t === 'hit' && event.to === session.selfId) receiveHit(id, event);
+    if (event.t === 'shot') receiveShot(id, event);
+    if (event.t === 'hit') {
+      if (event.weapon === 'bow') arrows.remove(`${id}:${event.arrow}`);
+      if (event.to === session.selfId) (event.weapon === 'bow' ? receiveArrow : receiveHit)(id, event);
+    }
     if (event.t === 'death') {
       const mine = event.by === session.selfId;
       if (mine && performance.now() - (session.hitsGiven.get(id)?.at ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
@@ -240,6 +299,8 @@ async function start() {
   function showFight() {
     const { fighter } = player;
     ui.setVitals(session ? fighter : null);
+    const { swing } = fighter, draw = swing?.phase === 'windup' ? drawPower(swing.time) : 0;
+    ui.setCrosshair(session && fighter.weapon === 'bow' && !fighter.dead && !ui.menuOpen && !ui.weaponsOpen ? draw : null);
     ui.setDeath(session && fighter.dead ? { killer: session.killer, seconds: Math.ceil(fighter.deadLeft) } : null);
     ui.setScores(session && scoresHeld && !ui.menuOpen
       ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores()] : null);
@@ -255,6 +316,7 @@ async function start() {
       player.setWeapon(key);
       session.profile.weapon = key;
       session.net.sendProfile(session.profile);
+      helpUntil = performance.now() + HELP_MS;
     }
     closeWeapons();
   }
@@ -293,6 +355,7 @@ async function start() {
   function updateHint() {
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
+    else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Na daleki cel mierz trochę wyżej.');
     else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, przytrzymaj, żeby czekać z ciosem. Prawy przycisk: blok, spacja: skok, Esc: menu');
     else ui.setHint('');
   }
@@ -348,6 +411,7 @@ async function start() {
       settleSpawn();
       player.update(dt);
       remotes.update(dt, camera);
+      arrows.update(dt);
       island.update(time, player.pos, player.view.yaw);
       sound.listen({ x: player.pos.x, y: player.pos.y + CAMERA.height, z: player.pos.z }, player.view.yaw, world.shoreDistance(player.pos.x, player.pos.z));
     } else {
@@ -379,7 +443,7 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, arrows, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

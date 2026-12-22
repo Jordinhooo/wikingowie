@@ -108,9 +108,25 @@ export const WEAPONS = {
     },
   },
   bow: {
-    name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: false, shield: false,
-    shot: { damage: [10, 25], stamina: 10 },
+    name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: true, shield: false,
+    // Zakresy: od najkrótszego do pełnego napięcia. duration: przerwa między strzałami. ranged: trafia strzała, nie ręka.
+    shot: {
+      ranged: true, damage: [10, 25], speed: [25, 45], stamina: 10, windup: 0.3, fullDraw: 1, windupSpeed: 0.5, hitAt: 0.05, duration: 0.5,
+      push: 0.3, blockedDamage: 0, blockedStamina: 5,
+    },
   },
+};
+
+export const ARROW = {
+  gravity: 10,
+  life: 5, // tyle sekund leci albo tkwi, potem znika
+  step: 0.1, // najdłuższy odcinek lotu między sprawdzeniami
+  size: 1.5, // w locie większa niż na cięciwie, żeby było ją widać
+  bodyRadius: 0.42,
+  bodyHeight: 1.9,
+  startHeight: 1.42, // wysokość łuku nad stopami
+  aimRange: 90, // tak daleko szukamy punktu pod celownikiem
+  max: 160,
 };
 
 export const JUMP = {
@@ -170,7 +186,7 @@ export const SOUND = {
   waveReach: 24,
   loudness: {
     swingLight: 0.35, swingHeavy: 0.5, hurtLight: 0.8, hurtHeavy: 1, shield: 0.8, guardBreak: 1, death: 0.9, respawn: 0.4,
-    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, anvil: 0.45,
+    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, anvil: 0.45, bowShot: 0.55, arrowStick: 0.5,
   },
 };
 
@@ -198,7 +214,8 @@ export const CAMERA = {
   height: 1.75, // punkt nad stopami, na który patrzy kamera
   side: 0.6, // przesunięcie nad prawe ramię, żeby własna postać nie zasłaniała przeciwnika
   startPitch: 0.28,
-  minPitch: -0.15,
+  aimDistance: 2.6, // bliżej przy napinaniu łuku
+  minPitch: -0.45,
   maxPitch: 1.1,
   sensitivity: 0.0023, // radiany na piksel myszy
   groundClearance: 0.4,

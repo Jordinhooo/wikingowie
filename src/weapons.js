@@ -35,12 +35,21 @@ export const makeAxe = () => assemble(3, [
   [slab([[-0.03, 0.78], [-0.14, 0.76], [-0.14, 0.92], [-0.03, 0.9]], 0.05), DARK_IRON],
 ]);
 
-export const makeBow = () => assemble(4, [
+// Cięciwa jest osobno, bo w dłoni się napina. Strzała leci w stronę +X łuku.
+export const BOW_STRING = { x: -0.393, y: 0.64 };
+export const makeBow = (withString = true) => assemble(4, [
   [new THREE.TorusGeometry(0.72, 0.02, 5, 14, 2.2).rotateZ(-1.1).translate(-0.72, 0, 0), WOOD],
-  [rod(0.03, 0.16), LEATHER], [rod(0.004, 1.283, 0, 3).translate(-0.393, 0, 0), '#d9d2bd'],
+  [rod(0.03, 0.16), LEATHER], ...(withString ? [[rod(0.004, 2 * BOW_STRING.y, 0, 3).translate(BOW_STRING.x, 0, 0), '#d9d2bd']] : []),
 ]);
 
-export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe };
+// Grot w zerze, strzała leży wzdłuż Z i leci w stronę +Z.
+export const makeArrow = () => assemble(6, [
+  [new THREE.CylinderGeometry(0.011, 0.011, 0.72, 5).rotateX(Math.PI / 2).translate(0, 0, -0.36), '#b08a55'],
+  [new THREE.ConeGeometry(0.026, 0.09, 4).rotateX(Math.PI / 2).translate(0, 0, 0.02), DARK_IRON],
+  [box(0.004, 0.075, 0.13, 0, 0, -0.64), '#e4e0d4'], [box(0.075, 0.004, 0.13, 0, 0, -0.64), '#b3382e'],
+]);
+
+export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe, bow: () => makeBow(false) };
 
 // Ruchy broni jako tor prawej dłoni. Czas t jest na skali klipu Attack: 0,35 zamach, 0,47 trafienie, 0,85 koniec.
 // hand: dłoń względem klatki piersiowej (+Z przód, -X prawa strona), shaft: dokąd wskazuje grot albo ostrze,
@@ -51,7 +60,20 @@ const pose = (t, hand, shaft, { axis = [1, 0, 0], gap = 0.22, twist = 0, lean = 
 const AXE_HOLD = [[-0.08, 0.06, 0.34], [-0.3, 0.9, 0.3], { twist: -0.15 }], CHOP = [0.55, 0.8, 0.2];
 const SPEAR_REST = [[-0.3, -0.1, 0.12], [0, 0.35, 0.95], {}];
 
+// Łucznik: hand to lewa dłoń z łukiem, gap to odległość prawej dłoni za nią, czyli napięcie cięciwy.
+const DRAWN = { twist: -0.95 };
+const BOW_AIM = [[0, 0.2, 0.6], [0, 1, 0]];
+
 export const WEAPON_MOVES = {
+  bow: {
+    bow: true,
+    twoHanded: true,
+    hold: pose(0, ...BOW_AIM, { ...DRAWN, gap: 0.39 }),
+    light: [
+      pose(0, ...BOW_AIM, { ...DRAWN, gap: 0.39 }), pose(0.35, ...BOW_AIM, { ...DRAWN, gap: 0.74 }),
+      pose(0.5, ...BOW_AIM, { ...DRAWN, gap: 0.8 }), pose(0.85, [0.05, 0.12, 0.52], [0, 1, 0.1], { twist: -0.6, gap: 0.5 }),
+    ],
+  },
   spear: {
     twoHanded: false,
     hold: pose(0, ...SPEAR_REST),

@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki),
-`smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele broni). Dane broni są w `WEAPONS` w `config.js`.
+`smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -66,7 +66,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 - Stary kowal na szkielecie z `viking.glb`, stoi przy kowadle i uderza w nie seriami. Nie jest graczem: nie da się go zranić ani trafić.
 - W odległości 2,5 m pojawia się „F: wybierz broń”. F otwiera okno z 4 broniami, Esc zamyka. Otwarte okno puszcza mysz, ale nie włącza pauzy.
-- Broń z `ready: false` widać w oknie, ale nie da się jej jeszcze wybrać.
+- Wszystkie 4 bronie są gotowe. Broń z `ready: false` widać w oknie, ale nie da się jej jeszcze wybrać.
 
 ## Menu
 
@@ -134,6 +134,17 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Broń wybiera się u Smiðra. Trafia do profilu gracza, więc widzą ją wszyscy, także ci, którzy dołączą później. Zmiana przerywa zamach.
 - Zdarzenie `hit` niesie nazwę broni. Obrażenia trafiony bierze z `WEAPONS`, nieznaną broń odrzuca.
 
+## Łuk
+
+- Przytrzymanie lewego napina, puszczenie strzela, prawy przerywa. Bez bloku i bez mocnego ataku. Strzał kosztuje 10 staminy, potem 0,5 s przerwy.
+- Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 25-45 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
+- Strzała rusza od klatki piersiowej do punktu pod celownikiem i opada (`ARROW.gravity` 10 m/s²), więc na daleki cel mierzy się wyżej.
+  Wbija się w ziemię, ściany i widoczny kształt drzew (`arrowBlocked()` w `world.js`, węższy niż koła kolizji) i znika po 5 s.
+- Tor zależy tylko od startu, więc każdy liczy go u siebie. Trafienia w graczy sprawdza wyłącznie strzelający.
+- `{t:'shot', n, x, y, z, vx, vy, vz}` pokazuje strzałę innym. Trafienie to `hit` z `weapon: 'bow'` i numerem `arrow`. Trafiony uznaje je tylko
+  wtedy, gdy widział ten strzał, raz na strzałę, a siłę bierze z jej prędkości.
+- Tarcza od przodu zatrzymuje strzałę zawsze (5 staminy, bez przełamania gardy), trzonek topora połowę obrażeń. Łucznika nic nie odrzuca.
+
 ## Dźwięki
 
 - Liczone w kodzie w `sound.js` (warstwy szumu i tonów), bez plików. Głośności i odległości są w `SOUND` w `config.js`.
@@ -165,7 +176,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie, łuk), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.

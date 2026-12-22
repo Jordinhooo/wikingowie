@@ -50,7 +50,7 @@ function buildParts() {
   for (let z = -HALF_DEPTH + 0.4; z <= HALF_DEPTH + 0.01; z += 0.45) { stone(-HALF_WIDTH, z); stone(HALF_WIDTH, z); }
   for (let y = 0.28; y < WALL_TOP; y += 0.3) {
     add(log(SMITHY.width + 0.6).rotateZ(Math.PI / 2).translate(0, y, -HALF_DEPTH), pick(LOG));
-    for (const side of [-1, 1]) add(log(SMITHY.depth + 0.3).rotateX(Math.PI / 2).translate(side * HALF_WIDTH, y + 0.14, -0.15), pick(LOG));
+    if (y < WALL_TOP - 0.3) for (const side of [-1, 1]) add(log(SMITHY.depth + 0.3).rotateX(Math.PI / 2).translate(side * HALF_WIDTH, y + 0.14, -0.15), pick(LOG));
   }
   for (const side of [-1, 1]) add(log(WALL_TOP + 0.1, 0.19).translate(side * HALF_WIDTH, WALL_TOP / 2, HALF_DEPTH), LOG[1]);
   for (let y = WALL_TOP + 0.15; y < RIDGE - 0.35; y += 0.3) {

@@ -129,7 +129,7 @@ await runTest(5260, async ({ browser, url, check, watch }) => {
     player.pressAttack('test', true);
     player.setWeapon('sword');
     results.cancelled = player.fighter.swing === null && player.fighter.stamina === 100;
-    for (const weapon of ['laser', 'constructor', 'bow', 5, null]) {
+    for (const weapon of ['laser', 'constructor', 5, null]) {
       remotes.setProfile('zly', { name: 'Zly', color: 1, weapon });
       if (remotes.weaponOf('zly') !== 'sword') results.bad = weapon;
     }
