@@ -1,42 +1,55 @@
-// Zasady walki: ciosy, blok, stamina, ogłuszenie, śmierć i sprawdzanie zdarzeń z sieci.
+// Zasady walki: zamach i cios, blok, stamina, ogłuszenie, śmierć i sprawdzanie zdarzeń z sieci.
 // Bez grafiki i bez three, dzięki czemu testy liczą te zasady wprost.
-import { ANIMATION, ATTACKS, COMBAT, PLAYER } from './config.js';
+import { ANIMATION, ATTACKS, COMBAT, JUMP, PLAYER } from './config.js';
 
-export const POSE = { free: 0, block: 1, stunned: 2, dead: 3 };
-export const PROTECTED = 4; // dodawane do pozy, gdy postać jest nietykalna
+export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5 };
+export const PROTECTED = 8; // dodawane do pozy, gdy postać jest nietykalna
 
 export const attackOf = (heavy) => (heavy ? ATTACKS.heavy : ATTACKS.light);
 
-// Kierunek od `from` do celu, gdy cel jest w zasięgu i w kącie ciosu. W przeciwnym razie null.
+// Kierunek od `from` do celu, gdy cel jest w zasięgu, w kącie ciosu i na podobnej wysokości. W przeciwnym razie null.
 export function aim(from, yaw, to, reach, arc) {
   const dx = to.x - from.x, dz = to.z - from.z, distance = Math.hypot(dx, dz);
   const facing = { x: Math.sin(yaw), z: Math.cos(yaw) };
-  if (distance > reach) return null;
+  if (distance > reach || Math.abs(to.y - from.y) >= COMBAT.reachHeight) return null;
   if (distance < 0.001) return facing;
   const direction = { x: dx / distance, z: dz / distance };
   return direction.x * facing.x + direction.z * facing.z >= Math.cos(arc / 2) ? direction : null;
 }
 
-// Moment klipu Attack dla czasu od początku ciosu: zamach, trafienie i powrót wypadają tam, gdzie w ATTACKS.
-export function swingClipTime(heavy, time) {
-  const attack = attackOf(heavy), clip = ANIMATION.attackClip;
-  const points = [[0, 0], ...(attack.windup ? [[attack.windup, clip.windup]] : []), [attack.hitAt, clip.hit], [attack.duration, clip.end]];
-  for (let i = 1; i < points.length; i++) {
-    const [t0, c0] = points[i - 1], [t1, c1] = points[i];
-    if (time <= t1) return c0 + ((time - t0) / (t1 - t0)) * (c1 - c0);
-  }
-  return clip.end;
+// Moment klipu Attack. Zamach dochodzi do uniesionego miecza i tam czeka, cios rusza z tego miejsca.
+export function swingClipTime({ heavy, phase, time }) {
+  const { windup, hitAt, duration } = attackOf(heavy), clip = ANIMATION.attackClip;
+  const between = (a, b, k) => a + (b - a) * Math.min(1, k);
+  if (phase === 'windup') return between(0, clip.windup, time / windup);
+  if (time <= hitAt) return between(clip.windup, clip.hit, time / hitAt);
+  return between(clip.hit, clip.end, (time - hitAt) / (duration - hitAt));
 }
 
 // Stan jednego gracza. Każdy liczy tylko własny.
 export function createFighter() {
-  let swing = null, blocking = false, stunLeft = 0, deadLeft = 0, protectedLeft = 0;
+  let swing = null; // { heavy, phase: 'windup' | 'strike', time }
+  let blocking = false, stunLeft = 0, lockLeft = 0, deadLeft = 0, protectedLeft = 0;
   let sinceSpend = Infinity, sinceHurt = Infinity, pushX = 0, pushZ = 0;
+
+  const winding = () => swing?.phase === 'windup';
+  const helpless = () => deadLeft > 0 || stunLeft > 0;
+
+  function spend(amount) {
+    fighter.stamina -= amount;
+    sinceSpend = 0;
+  }
+
+  // Odrzut o `distance` metrów: prędkość startowa jest taka, żeby po wygaśnięciu wyszła dokładnie ta droga.
+  function shove(dx, dz, distance) {
+    pushX += dx * distance * COMBAT.pushFade;
+    pushZ += dz * distance * COMBAT.pushFade;
+  }
 
   function respawn() {
     fighter.health = PLAYER.health;
     fighter.stamina = PLAYER.stamina;
-    deadLeft = stunLeft = pushX = pushZ = 0;
+    deadLeft = stunLeft = lockLeft = pushX = pushZ = 0;
     protectedLeft = COMBAT.protection;
     sinceSpend = sinceHurt = Infinity;
   }
@@ -47,57 +60,90 @@ export function createFighter() {
     kills: 0,
     deaths: 0,
     get swing() { return swing; },
+    get winding() { return winding(); },
     get blocking() { return blocking; },
     get stunned() { return stunLeft > 0; },
     get dead() { return deadLeft > 0; },
     get deadLeft() { return deadLeft; },
     get protected() { return protectedLeft > 0; },
     get anim() {
-      const pose = deadLeft > 0 ? POSE.dead : stunLeft > 0 ? POSE.stunned : blocking ? POSE.block : POSE.free;
+      let pose = POSE.free;
+      if (deadLeft > 0) pose = POSE.dead;
+      else if (stunLeft > 0) pose = POSE.stunned;
+      else if (blocking) pose = POSE.block;
+      else if (winding()) pose = swing.heavy ? POSE.windupHeavy : POSE.windupLight;
       return pose + (protectedLeft > 0 ? PROTECTED : 0);
     },
-    // Ile z prędkości zostaje: 0 bez kontroli, mniej w zamachu mocnego ataku.
+    // Ile z prędkości zostaje: 0 bez kontroli, mniej w zamachu.
     get speedFactor() {
-      if (deadLeft > 0 || stunLeft > 0) return 0;
-      return swing && swing.time < attackOf(swing.heavy).windup ? COMBAT.windupSpeed : 1;
+      if (helpless()) return 0;
+      return winding() ? attackOf(swing.heavy).windupSpeed : 1;
     },
 
-    // 'started', 'tired' (za mało staminy) albo 'busy'
-    startAttack(heavy) {
-      if (deadLeft > 0 || stunLeft > 0 || swing) return 'busy';
-      const cost = attackOf(heavy).stamina;
-      if (fighter.stamina < cost) return 'tired';
-      fighter.stamina -= cost;
-      sinceSpend = 0;
+    // Zaczyna zamach. Staminę pobiera dopiero cios. 'started', 'tired' (za mało staminy) albo 'busy'
+    startWindup(heavy) {
+      if (helpless() || lockLeft > 0 || swing) return 'busy';
+      if (fighter.stamina < attackOf(heavy).stamina) return 'tired';
       blocking = false;
-      swing = { heavy, time: 0 };
+      swing = { heavy, phase: 'windup', time: 0 };
       return 'started';
     },
 
-    // strike: { heavy } w chwili trafienia, respawned: true w chwili odrodzenia
-    update(dt, wantsBlock) {
+    // Opuszcza miecz bez ciosu. Wyprowadzonego ciosu nie da się już cofnąć.
+    cancelWindup() {
+      if (!winding()) return false;
+      swing = null;
+      return true;
+    },
+
+    // Skok w trakcie zamachu nie może zabrać staminy, której potrzebuje cios.
+    startJump() {
+      if (helpless()) return 'busy';
+      if (fighter.stamina < JUMP.stamina + (winding() ? attackOf(swing.heavy).stamina : 0)) return 'tired';
+      spend(JUMP.stamina);
+      blocking = false;
+      return 'started';
+    },
+
+    // released i hit: { heavy } w chwili wyprowadzenia ciosu i w chwili trafienia, respawned: true w chwili odrodzenia
+    update(dt, { block = false, holding = false, grounded = true } = {}) {
+      const result = { released: null, hit: null, respawned: false };
       if (deadLeft > 0) {
         deadLeft -= dt;
-        if (deadLeft > 0) return { strike: null, respawned: false };
-        respawn();
-        return { strike: null, respawned: true };
+        if (deadLeft <= 0) {
+          respawn();
+          result.respawned = true;
+        }
+        return result;
       }
       protectedLeft = Math.max(0, protectedLeft - dt);
       stunLeft = Math.max(0, stunLeft - dt);
+      lockLeft = Math.max(0, lockLeft - dt);
       sinceSpend += dt;
       sinceHurt += dt;
-      let strike = null;
+
       if (swing) {
-        const { hitAt, duration } = attackOf(swing.heavy), before = swing.time;
+        const { heavy } = swing, attack = attackOf(heavy);
+        let before = swing.time;
         swing.time += dt;
-        if (before < hitAt && swing.time >= hitAt) strike = { heavy: swing.heavy };
-        if (swing.time >= duration) swing = null;
+        if (winding() && !holding && swing.time >= attack.windup) {
+          // Po krótkim kliknięciu cios rusza dokładnie z końcem zamachu, a po trzymaniu od razu w tej klatce.
+          swing = { heavy, phase: 'strike', time: before >= attack.windup ? dt : swing.time - attack.windup };
+          before = 0;
+          spend(attack.stamina);
+          result.released = { heavy };
+        }
+        if (swing.phase === 'strike') {
+          if (before < attack.hitAt && swing.time >= attack.hitAt) result.hit = { heavy };
+          if (swing.time >= attack.duration) swing = null;
+        }
       }
-      blocking = wantsBlock && !swing && stunLeft === 0;
-      if (sinceSpend > COMBAT.staminaDelay)
+
+      blocking = block && grounded && !swing && stunLeft === 0;
+      if (!winding() && sinceSpend > COMBAT.staminaDelay)
         fighter.stamina = Math.min(PLAYER.stamina, fighter.stamina + (blocking ? COMBAT.staminaRegenBlocking : COMBAT.staminaRegen) * dt);
       if (sinceHurt > COMBAT.healthDelay) fighter.health = Math.min(PLAYER.health, fighter.health + COMBAT.healthRegen * dt);
-      return { strike, respawned: false };
+      return result;
     },
 
     // (dx, dz): kierunek od atakującego do nas, yaw: dokąd patrzymy. Zwraca null, gdy cios nic nie robi.
@@ -107,15 +153,10 @@ export function createFighter() {
       const covered = blocking && -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) >= Math.cos(COMBAT.blockArc / 2);
       const blocked = covered && fighter.stamina >= attack.blockedStamina, broken = covered && !blocked;
       const damage = blocked ? attack.blockedDamage : attack.damage;
-      if (covered) {
-        fighter.stamina = blocked ? fighter.stamina - attack.blockedStamina : 0;
-        sinceSpend = 0;
-      }
+      if (covered) spend(blocked ? attack.blockedStamina : fighter.stamina);
       if (damage > 0) sinceHurt = 0;
       fighter.health = Math.max(0, fighter.health - damage);
-      const speed = attack.push * COMBAT.pushFade * (blocked ? COMBAT.blockedPush : 1); // tyle, żeby cała droga wyniosła `push`
-      pushX += dx * speed;
-      pushZ += dz * speed;
+      if (!blocked) shove(dx, dz, attack.push); // blokujący stoi, odrzuci się atakujący
       const killed = fighter.health === 0;
       if (broken) stunLeft = COMBAT.stun;
       if (killed) {
@@ -128,6 +169,14 @@ export function createFighter() {
         blocking = false;
       }
       return { damage, blocked, broken, killed };
+    },
+
+    // Nasz cios trafił w tarczę: (dx, dz) to kierunek od blokującego do nas.
+    bounceOff(heavy, dx, dz) {
+      if (deadLeft > 0) return;
+      shove(dx, dz, attackOf(heavy).recoil);
+      lockLeft = COMBAT.recoilLock;
+      fighter.cancelWindup();
     },
 
     // Droga odrzutu w tej klatce: prędkość gaśnie wykładniczo.
@@ -149,7 +198,8 @@ const isFlag = (v) => typeof v === 'boolean';
 export function parseEvent(data) {
   if (data === null || typeof data !== 'object') return null;
   const { t, heavy, to, dx, dz, by, dmg, blocked, broken } = data;
-  if (t === 'attack') return isFlag(heavy) ? { t, heavy } : null;
+  if (t === 'windup' || t === 'strike') return isFlag(heavy) ? { t, heavy } : null;
+  if (t === 'cancel') return { t };
   if (t === 'death') return isId(by) ? { t, by } : null;
   if (t === 'hurt') {
     const valid = isId(by) && Number.isFinite(dmg) && dmg >= 0 && dmg <= PLAYER.health && isFlag(blocked) && isFlag(broken);

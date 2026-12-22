@@ -6,7 +6,7 @@ import { ANIMATION, NAME_TAG, PLAYER } from './config.js';
 import { recolor } from './lowpoly.js';
 
 const { clamp, damp, lerp } = THREE.MathUtils;
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
 const LOWER_BODY = /^(hips|legL|legR|shinL|shinR|footL|footR)\./;
 const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#46606e');
 let model = null, layers = null;
@@ -119,12 +119,15 @@ export function createViking(teamHex) {
   }));
   const lower = startLayer(layers.lower), upper = startLayer(layers.upper);
 
-  const [hips, spine, chest] = ['hips', 'spine', 'chest'].map((name) => root.getObjectByName(name));
-  const twisted = [hips, spine, chest], clean = twisted.map((bone) => bone.quaternion.clone());
+  // Kości, które po mikserze poprawiamy kodem.
+  const bones = ['hips', 'spine', 'chest', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'].map((name) => root.getObjectByName(name));
+  const [hips, spine, chest, legL, legR, shinL, shinR, footL, footR] = bones;
+  const clean = bones.map((bone) => bone.quaternion.clone()), cleanHips = hips.position.clone();
   const turn = new THREE.Quaternion(), lean = new THREE.Euler();
   const approach = (value, target, step) => value + clamp(target - value, -step, step);
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
+  let air = 0, landLeft = 0, wasAirborne = false;
 
   function setWeights(moving, running) {
     const still = 1 - moving, calm = 1 - strike, free = calm * (1 - guard);
@@ -139,6 +142,22 @@ export function createViking(teamHex) {
     lower.idle.setEffectiveWeight(still * free);
     lower.walk.setEffectiveWeight(moving * (1 - running));
     lower.run.setEffectiveWeight(moving * running);
+  }
+
+  // W powietrzu nogi są podkurczone, po lądowaniu kolana uginają się na chwilę, a stopy zostają na ziemi.
+  function poseJump(dt, airborne) {
+    const { blendTime, left, right, landTime, landBend, boneLength } = ANIMATION.jump;
+    if (wasAirborne && !airborne) landLeft = landTime;
+    wasAirborne = airborne;
+    landLeft = airborne ? 0 : Math.max(0, landLeft - dt);
+    air = approach(air, airborne ? 1 : 0, dt / blendTime);
+    const bend = landBend * Math.sin(Math.PI * (landLeft / landTime));
+    for (const [leg, shin, foot, [thighTuck, shinTuck]] of [[legL, shinL, footL, left], [legR, shinR, footR, right]]) {
+      leg.quaternion.slerp(turn.setFromAxisAngle(SIDE, thighTuck), air).multiply(turn.setFromAxisAngle(SIDE, -bend));
+      shin.quaternion.slerp(turn.setFromAxisAngle(SIDE, shinTuck), air).multiply(turn.setFromAxisAngle(SIDE, 2 * bend));
+      foot.quaternion.multiply(turn.setFromAxisAngle(SIDE, -bend));
+    }
+    hips.position.y -= 2 * boneLength * (1 - Math.cos(bend));
   }
 
   return {
@@ -164,7 +183,7 @@ export function createViking(teamHex) {
     },
     // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo),
     // swing: chwila klipu Attack albo null. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
-    update(dt, { speed = 0, moveAngle = 0, swing = null, blocking = false, stunned = false, dead = false, isProtected = false } = {}) {
+    update(dt, { speed = 0, moveAngle = 0, swing = null, blocking = false, stunned = false, dead = false, airborne = false, isProtected = false } = {}) {
       time += dt;
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.blendTime, dt);
@@ -189,10 +208,13 @@ export function createViking(teamHex) {
         if (swing !== null) layer.attack.time = Math.min(swing, layer.attack.getClip().duration - 0.001);
       }
 
-      // Mikser pomija kości, których klip nie zmienił, więc przed nim cofamy własny skręt.
-      twisted.forEach((bone, i) => bone.quaternion.copy(clean[i]));
+      // Mikser pomija kości, których klip nie zmienił, więc przed nim cofamy własne poprawki.
+      bones.forEach((bone, i) => bone.quaternion.copy(clean[i]));
+      hips.position.copy(cleanHips);
       mixer.update(dt);
-      twisted.forEach((bone, i) => clean[i].copy(bone.quaternion));
+      bones.forEach((bone, i) => clean[i].copy(bone.quaternion));
+      cleanHips.copy(hips.position);
+      poseJump(dt, airborne && !dead);
       hips.quaternion.premultiply(turn.setFromAxisAngle(UP, legTurn));
       spine.quaternion.premultiply(turn.setFromAxisAngle(UP, -legTurn / 2));
       chest.quaternion.premultiply(turn);

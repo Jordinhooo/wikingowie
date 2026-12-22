@@ -38,24 +38,31 @@ export const PLAYER = {
 
 const DEGREES = Math.PI / 180;
 
-// hitAt i duration liczone od początku ciosu. push: droga odrzutu. blocked*: gdy cios trafi w tarczę.
+// windup: najkrótszy zamach, dłużej trwa, dopóki przycisk jest wciśnięty. hitAt i duration liczone od wyprowadzenia ciosu.
+// push: droga odrzutu trafionego. recoil: droga odrzutu atakującego, gdy trafi w tarczę. blocked*: ile traci blokujący.
 export const ATTACKS = {
   light: {
-    damage: 15, stamina: 15, windup: 0, hitAt: 0.34, duration: 0.61, reach: 2.0, arc: 100 * DEGREES, push: 0.6,
-    blockedDamage: 0, blockedStamina: 12,
+    damage: 15, stamina: 15, windup: 0.25, windupSpeed: 0.6, hitAt: 0.09, duration: 0.36, reach: 2.0, arc: 100 * DEGREES,
+    push: 0.6, recoil: 0.8, blockedDamage: 0, blockedStamina: 12,
   },
   heavy: {
-    damage: 35, stamina: 40, windup: 0.5, hitAt: 0.59, duration: 0.86, reach: 2.4, arc: 120 * DEGREES, push: 1.4,
-    blockedDamage: 10, blockedStamina: 35,
+    damage: 35, stamina: 40, windup: 0.5, windupSpeed: 0.4, hitAt: 0.09, duration: 0.36, reach: 2.4, arc: 120 * DEGREES,
+    push: 1.4, recoil: 1.5, blockedDamage: 10, blockedStamina: 35,
   },
+};
+
+export const JUMP = {
+  height: 1.2,
+  gravity: 20,
+  stamina: 10,
 };
 
 export const COMBAT = {
   blockArc: 140 * DEGREES, // blok chroni tylko od przodu
-  blockedPush: 1 / 3, // część odrzutu, która zostaje po bloku
+  reachHeight: 1.5, // przy większej różnicy wysokości cios nie trafia
+  recoilLock: 0.3, // tyle atakujący nie może zacząć ataku po trafieniu w tarczę
   pushFade: 6, // jak szybko gaśnie odrzut (1/s)
   stun: 0.9, // ogłuszenie po przełamaniu gardy
-  windupSpeed: 0.4, // część prędkości w zamachu mocnego ataku
   staminaRegen: 25,
   staminaRegenBlocking: 8,
   staminaDelay: 0.8, // przerwa po wydaniu staminy
@@ -79,9 +86,12 @@ export const NETWORK = {
   maxGuess: 100, // ms, jak długo przedłużać ruch bez nowych danych
   jump: 5, // metry, większy skok przestawia postać od razu
   maxSpeed: 25, // szybsze stany odrzucamy jako błędne
+  maxHeight: 4, // wyżej nad ziemią nikt nie doskoczy
   maxStates: 40,
   hitSlack: 3, // metry ponad zasięg ciosu, na ruch obu graczy w czasie opóźnienia sieci
   hitRate: 0.5, // ciosy jednego gracza częściej niż co tę część trwania ataku są odrzucane
+  poseGrace: 400, // ms po zdarzeniu ciosu, w których spóźnione stany nie zmieniają zamachu
+  recoilWindow: 1500, // ms od naszego trafienia, w których blok jeszcze nas odrzuca
   killWindow: 3000, // ms od naszego trafienia, w których śmierć liczy się jako nasze zabójstwo
   profileWait: 1000, // ms, potem gracz bez profilu pojawia się jako „Wiking”
 };
@@ -128,4 +138,6 @@ export const ANIMATION = {
   fallTime: 0.6, // przewrócenie na plecy
   lieHeight: 0.2, // żeby leżące ciało nie zapadało się w ziemię
   blinkTime: 0.12,
+  // Skok: obroty uda i łydki w powietrzu (radiany), ugięcie kolan przy lądowaniu
+  jump: { blendTime: 0.1, left: [-1.05, 1.45], right: [-0.4, 1.1], landTime: 0.24, landBend: 0.65, boneLength: 0.33 },
 };

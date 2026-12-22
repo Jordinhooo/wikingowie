@@ -40,8 +40,10 @@ async function start() {
   const alive = () => remotes.positions().filter((p) => !p.dead);
   const player = createPlayer(viking, camera, canvas, {
     getOthers: alive,
-    onAttack: (heavy) => session?.net.sendEvent({ t: 'attack', heavy }),
-    onStrike: strike,
+    onWindup: (heavy) => session?.net.sendEvent({ t: 'windup', heavy }),
+    onStrike: (heavy) => session?.net.sendEvent({ t: 'strike', heavy }),
+    onCancel: () => session?.net.sendEvent({ t: 'cancel' }),
+    onHit: hitTargets,
     onTired: () => ui.showTired(),
     onRespawn: () => player.spawn(alive()),
   });
@@ -141,12 +143,12 @@ async function start() {
   // ---------- walka ----------
 
   // Trafia każdego, kogo widzimy w zasięgu. Skutek liczy trafiony, bo tylko on zna swój blok i życie.
-  function strike(heavy, attack) {
+  function hitTargets(heavy, attack) {
     if (!session) return;
     for (const target of alive()) {
       const direction = aim(player.pos, player.view.yaw, target, attack.reach, attack.arc);
       if (!direction) continue;
-      session.hitsGiven.set(target.id, performance.now());
+      session.hitsGiven.set(target.id, { at: performance.now(), heavy, bounced: false });
       session.net.sendEvent({ t: 'hit', to: target.id, heavy, dx: direction.x, dz: direction.z });
     }
   }
@@ -154,7 +156,7 @@ async function start() {
   function receiveHit(id, { heavy, dx, dz }) {
     const attack = attackOf(heavy), attacker = remotes.latest(id), now = performance.now();
     if (!attacker || Math.hypot(attacker.x - player.pos.x, attacker.z - player.pos.z) > attack.reach + NETWORK.hitSlack) return;
-    if (now - (session.hitsTaken.get(id) ?? -Infinity) < attack.duration * 1000 * NETWORK.hitRate) return;
+    if (now - (session.hitsTaken.get(id) ?? -Infinity) < (attack.windup + attack.duration) * 1000 * NETWORK.hitRate) return;
     session.hitsTaken.set(id, now);
     const result = player.takeHit(heavy, dx, dz);
     if (!result) return;
@@ -165,15 +167,29 @@ async function start() {
     ui.toast(`${session.killer} zabija: ${session.profile.name}`);
   }
 
+  // Gracz `id` zablokował nasz cios. Siłę bierzemy z własnego zapisu trafienia, nie z wiadomości.
+  function bounceOff(id) {
+    const hit = session.hitsGiven.get(id), blocker = remotes.positions().find((p) => p.id === id);
+    if (!hit || hit.bounced || !blocker || performance.now() - hit.at > NETWORK.recoilWindow) return;
+    hit.bounced = true;
+    const dx = player.pos.x - blocker.x, dz = player.pos.z - blocker.z, distance = Math.hypot(dx, dz) || 1;
+    player.bounceOff(hit.heavy, dx / distance, dz / distance);
+  }
+
   function handleEvent(id, data) {
     const event = parseEvent(data);
     if (!event) return;
-    if (event.t === 'attack') remotes.showAttack(id, event.heavy);
-    if (event.t === 'hurt') remotes.showHit(id, event.blocked);
+    if (event.t === 'windup') remotes.showWindup(id, event.heavy);
+    if (event.t === 'strike') remotes.showStrike(id, event.heavy);
+    if (event.t === 'cancel') remotes.showCancel(id);
+    if (event.t === 'hurt') {
+      remotes.showHit(id, event.blocked);
+      if (event.blocked && event.by === session.selfId) bounceOff(id);
+    }
     if (event.t === 'hit' && event.to === session.selfId) receiveHit(id, event);
     if (event.t === 'death') {
       const mine = event.by === session.selfId;
-      if (mine && performance.now() - (session.hitsGiven.get(id) ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
+      if (mine && performance.now() - (session.hitsGiven.get(id)?.at ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
       ui.toast(`${mine ? session.profile.name : remotes.nameOf(event.by)} zabija: ${remotes.nameOf(id)}`);
     }
   }
@@ -203,7 +219,7 @@ async function start() {
   function updateHint() {
     if (!session || ui.menuOpen) ui.setHint('');
     else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
-    else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, prawy przycisk: blok, Tab: wyniki, Esc: menu');
+    else if (performance.now() < helpUntil) ui.setHint('Lewy przycisk: atak, scroll lub E: mocny atak, przytrzymaj, żeby czekać z ciosem. Prawy przycisk: blok, spacja: skok, Esc: menu');
     else ui.setHint('');
   }
 

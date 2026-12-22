@@ -1,7 +1,7 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, swingClipTime } from './combat.js';
-import { NETWORK, PLAYER, WORLD } from './config.js';
+import { JUMP, NETWORK, PLAYER, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
@@ -23,14 +23,16 @@ export function parseProfile(data) {
   return { name: cleanName(data?.name) || 'Wiking', color };
 }
 
-// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths] albo null, gdy cokolwiek się nie zgadza.
+// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] albo null, gdy cokolwiek się nie zgadza.
+// lift: wysokość stóp nad ziemią.
 export function parseState(data) {
-  if (!Array.isArray(data) || data.length !== 10 || !data.every((v) => Number.isFinite(v))) return null;
-  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths] = data;
+  if (!Array.isArray(data) || data.length !== 11 || !data.every((v) => Number.isFinite(v))) return null;
+  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] = data;
   if (Math.hypot(x, z) > WORLD.wallRadius + 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
-  if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2) return null;
+  if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.windupHeavy) return null;
+  if (lift < 0 || lift > NETWORK.maxHeight) return null;
   if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;
-  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths };
+  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift };
 }
 
 // events: { onAppear(profile), onDisappear(profile), onChange() }
@@ -39,7 +41,7 @@ export function createRemotes(scene, events) {
 
   function entry(id) {
     if (!players.has(id))
-      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, dead: false, x: 0, z: 0 });
+      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, dead: false, x: 0, y: 0, z: 0 });
     return players.get(id);
   }
 
@@ -67,12 +69,31 @@ export function createRemotes(scene, events) {
     events.onChange();
   }
 
+  // Zamach i cios zaczynają zdarzenia. Stany poprawiają je tylko wtedy, gdy zdarzenia nie było,
+  // na przykład gdy ktoś trzyma miecz w górze, zanim dołączymy do gry.
+  function updateSwing(p, dt, now, pose) {
+    if (p.swing) p.swing.time += dt;
+    if (p.swing?.phase === 'strike' && p.swing.time >= attackOf(p.swing.heavy).duration) p.swing = null;
+    if (pose === POSE.dead || pose === POSE.stunned) p.swing = null;
+    if (now - p.swingChangedAt < NETWORK.poseGrace) return;
+    const winding = pose === POSE.windupLight || pose === POSE.windupHeavy;
+    if (!winding && p.swing?.phase === 'windup') p.swing = null;
+    if (winding && !p.swing) p.swing = { heavy: pose === POSE.windupHeavy, phase: 'windup', time: Infinity };
+  }
+
+  function setSwing(id, swing) {
+    const p = players.get(id);
+    if (!p?.viking) return;
+    p.swing = swing;
+    p.swingChangedAt = performance.now();
+  }
+
   // Ustawia postać tak, jak stała `NETWORK.delay` temu, między dwoma znanymi stanami.
   function place(p, dt, now, camera) {
     const t = now - NETWORK.delay, { states, viking } = p;
     while (states.length > 1 && states[1].t <= t) states.shift();
     const [a, b] = states;
-    let { x, z, yaw, vx, vz } = a;
+    let { x, z, yaw, vx, vz, lift } = a;
     if (b) {
       const k = clamp((t - a.t) / (b.t - a.t), 0, 1);
       x = lerp(a.x, b.x, k);
@@ -80,27 +101,24 @@ export function createRemotes(scene, events) {
       yaw = a.yaw + wrapAngle(b.yaw - a.yaw) * k;
       vx = lerp(a.vx, b.vx, k);
       vz = lerp(a.vz, b.vz, k);
+      lift = lerp(a.lift, b.lift, k);
     } else {
       // Spóźniona paczka: krótko przedłużamy ruch, potem postać staje.
       const late = Math.max(0, t - a.t), ahead = Math.min(late, NETWORK.maxGuess) / 1000;
       x += vx * ahead;
       z += vz * ahead;
       if (late > NETWORK.maxGuess) vx = vz = 0;
+      lift = Math.max(0, lift - (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
     }
-    p.x = x;
-    p.z = z;
-    p.dead = a.pose === POSE.dead;
-    if (p.swing) {
-      p.swing.time += dt;
-      if (p.dead || p.swing.time >= attackOf(p.swing.heavy).duration) p.swing = null;
-    }
-    viking.root.position.set(x, heightAt(x, z), z);
+    Object.assign(p, { x, y: heightAt(x, z) + lift, z, dead: a.pose === POSE.dead });
+    updateSwing(p, dt, now, a.pose);
+    viking.root.position.set(p.x, p.y, p.z);
     viking.root.rotation.y = yaw;
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
       moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
-      swing: p.swing ? swingClipTime(p.swing.heavy, p.swing.time) : null,
-      blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, isProtected: a.isProtected,
+      swing: p.swing ? swingClipTime(p.swing) : null,
+      blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, airborne: lift > 0.02, isProtected: a.isProtected,
     });
     viking.setHealth(a.hp);
     viking.fitName(camera.position.distanceTo(viking.root.position));
@@ -131,11 +149,10 @@ export function createRemotes(scene, events) {
       if (players.has(id)) hide(players.get(id));
     },
 
-    // Zamach widać od razu, bez czekania na opóźnione stany.
-    showAttack(id, heavy) {
-      const p = players.get(id);
-      if (p?.viking) p.swing = { heavy, time: 0 };
-    },
+    // Zamach, cios i anulowanie widać od razu, bez czekania na opóźnione stany.
+    showWindup: (id, heavy) => setSwing(id, { heavy, phase: 'windup', time: 0 }),
+    showStrike: (id, heavy) => setSwing(id, { heavy, phase: 'strike', time: 0 }),
+    showCancel: (id) => setSwing(id, null),
     showHit(id, blocked) {
       players.get(id)?.viking?.showHit(blocked);
     },
@@ -153,7 +170,7 @@ export function createRemotes(scene, events) {
     },
 
     // Postacie tak, jak je teraz widać na ekranie.
-    positions: () => visible().map(({ id, x, z, dead }) => ({ id, x, z, dead })),
+    positions: () => visible().map(({ id, x, y, z, dead, swing }) => ({ id, x, y, z, dead, swing })),
     profiles: () => visible().map(profileOf),
     nameOf: (id) => profileOf(players.get(id)).name,
     // Ostatni stan, jaki przyszedł, bez wygładzania.

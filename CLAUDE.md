@@ -23,7 +23,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 ## Podział plików
 
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
-`viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, kamera, stamina), `combat.js` (zasady walki),
+`viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników).
 
 ## Model viking.glb
@@ -34,8 +34,10 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Kolor gracza: dla każdego mesha `mesh.geometry = recolor(mesh.geometry, mesh.name, hex)`. Zmienia tunikę i pola tarczy.
 - Animacje: `Idle` 2,4 s, `Walk` 1,0 s, `Run` 0,64 s, `Attack` 0,85 s, `Block` 1,6 s (pętla).
 - `Attack`: zamach do 0,35 s, trafienie w 0,47 s, powrót do 0,85 s.
-- Nie ma animacji mocnego ataku, trafienia ani śmierci. Zrób je kodem:
-  - mocny atak: klip `Attack`, zamach (do 0,35 s klipu) z prędkością 0,7, dalej 1,4;
+- Nie ma animacji zamachu na przytrzymanie, skoku, trafienia ani śmierci. Są zrobione kodem:
+  - atak: klip `Attack` do 0,35 s to zamach (lekki trwa 0,25 s, mocny 0,5 s), tam klip czeka, dopóki trzymany jest przycisk,
+    a po puszczeniu gra dalej z prędkością ok. 1,4;
+  - skok: podkurczone nogi w powietrzu i krótkie ugięcie kolan przy lądowaniu;
   - trafienie: krótkie odchylenie do tyłu i błysk koloru (0,15 s);
   - śmierć: przewrócenie całego modelu na plecy w 0,6 s.
 - Atak i blok w ruchu: podziel każdy klip na dwie warstwy i odtwarzaj je niezależnie.
@@ -66,9 +68,12 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 ## Sterowanie
 
 - WASD ruch względem kamery, mysz obraca kamerę (pointer lock, widok zza pleców), postać patrzy tam gdzie kamera.
-- Lewy przycisk: lekki atak. Prawy przytrzymany: blok. Wciśnięcie scrolla: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
+- Lewy przycisk: lekki atak. Wciśnięcie scrolla: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
+  Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
+- Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
 - Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników.
+- Kamera stoi nad prawym ramieniem, a własna nazwa jest w grze ukryta, żeby nie zasłaniały przeciwnika.
 
 ## Walka (wartości startowe, trzymaj je w config.js)
 
@@ -76,27 +81,41 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 |---|---|---|
 | Obrażenia | 15 | 35 |
 | Koszt staminy | 15 | 40 |
-| Trafienie po / koniec | 0,34 s / 0,61 s | 0,59 s / 0,86 s |
+| Najkrótszy zamach | 0,25 s | 0,5 s |
+| Ruch w czasie zamachu | 60% | 40% |
+| Po puszczeniu: trafienie / koniec | 0,09 s / 0,36 s | 0,09 s / 0,36 s |
 | Zasięg / kąt | 2,0 m / 100° | 2,4 m / 120° |
-| Odrzut | ok. 0,6 m | ok. 1,4 m |
+| Odrzut trafionego | 0,6 m | 1,4 m |
 | W tarczę | 0 obrażeń, -12 staminy | 10 obrażeń, -35 staminy |
+| Odrzut atakującego po trafieniu w tarczę | 0,8 m | 1,5 m |
 
 - Życie 100, stamina 100. Lekki atak zabija w 7 trafień, mocny w 3.
-- Stamina wraca 25/s po 0,8 s bez wydawania, a przy trzymanym bloku 8/s. Bez wystarczającej staminy atak nie startuje.
-- Blok działa tylko od przodu (140°), chód 2,2 m/s zamiast biegu 5 m/s. Odrzut przy bloku to 1/3 zwykłego.
-- Gdy staminy nie starcza na zablokowanie: przełamanie gardy, pełne obrażenia i 0,9 s ogłuszenia.
+- Zamach trwa, dopóki przycisk jest wciśnięty. Po szybkim kliknięciu cios wychodzi sam po najkrótszym zamachu.
+  Dłuższe trzymanie nie zwiększa obrażeń.
+- Staminę zabiera dopiero cios. Gdy jej brakuje, zamach się nie zaczyna. W zamachu stamina nie wraca.
+- Zamach przepada bez ciosu i bez kosztu przez: prawy przycisk, ogłuszenie, śmierć, Esc i utratę fokusu okna.
+  Wyprowadzonego ciosu nie da się cofnąć.
+- Stamina wraca 25/s po 0,8 s bez wydawania, a przy trzymanym bloku 8/s.
+- Blok działa tylko od przodu (140°) i tylko na ziemi, chód 2,2 m/s zamiast biegu 5 m/s.
+- Zablokowany cios odrzuca ATAKUJĄCEGO od blokującego i przez 0,3 s nie może on zacząć ataku. Blokujący stoi w miejscu.
+- Gdy staminy nie starcza na zablokowanie: przełamanie gardy, pełne obrażenia, odrzut broniącego się i 0,9 s ogłuszenia.
 - Odrzut to prędkość gasnąca wykładniczo (współczynnik 6/s), dodawana do ruchu. Musi uwzględniać kolizje. Ma być lekki, bez utraty sterowania.
-- Mocny atak: ruch zwolniony do 40% podczas zamachu, żeby przeciwnik zdążył zareagować.
+- Skok: wysokość 1,2 m, grawitacja 20 m/s², 10 staminy, tylko z ziemi. W powietrzu można atakować, ale nie blokować.
+  W zamachu skok nie może zabrać staminy potrzebnej na cios. Drzewa, kamienie i ściana zatrzymują też w powietrzu.
+- Cios trafia tylko przy różnicy wysokości stóp poniżej 1,5 m.
 - Śmierć: odrodzenie po 4 s na brzegu, najdalej od innych, 2 s nietykalności (postać miga). Życie wraca 5/s po 8 s bez obrażeń.
 
 ## Sieć (każdy odpowiada za siebie, nie ma hosta)
 
 - Każdy gracz sam liczy swoją pozycję, życie, staminę, zabójstwa i śmierci. Wyjście dowolnej osoby nie przerywa gry.
-- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths])`, liczby zaokrąglone do 2 miejsc.
+- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift])`, liczby zaokrąglone do 2 miejsc.
+  `lift` to wysokość stóp nad ziemią. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach), +8 przy nietykalności.
 - Zdarzenia przez `sendEvent`:
-  - `{t:'attack', heavy}` na starcie ataku, żeby inni od razu widzieli zamach;
+  - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
+    żeby inni widzieli to od razu;
   - `{t:'hit', to, heavy, dx, dz}` wysyła atakujący w chwili trafienia, według tego co widzi u siebie;
-  - `{t:'hurt', by, dmg, blocked, broken}` wysyła trafiony. To ON sprawdza blok, nietykalność i odejmuje życie;
+  - `{t:'hurt', by, dmg, blocked, broken}` wysyła trafiony. To ON sprawdza blok, nietykalność i odejmuje życie.
+    Przy `blocked: true` gracz `by` odrzuca sam siebie, ale tylko raz i tylko gdy naprawdę przed chwilą trafił tego gracza;
   - `{t:'death', by}` wysyła ginący, a gracz `by` dolicza sobie zabójstwo.
 - Obrażenia bierz z `config.js`, nie z wiadomości. Sprawdzaj typy i zakresy wszystkiego, co przychodzi z sieci.
 - Innych graczy rysuj z opóźnieniem 100 ms, interpolując między dwoma ostatnimi stanami. Przy skoku ponad 5 m przestaw od razu.
@@ -110,5 +129,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
+- Gotowe testy: `npm test` (wyspa, menu, walka), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.

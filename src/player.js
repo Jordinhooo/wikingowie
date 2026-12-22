@@ -1,7 +1,7 @@
-// Własna postać: klawisze, mysz, ruch z kolizjami, ciosy i blok, miejsce startu i kamera zza pleców.
+// Własna postać: klawisze, mysz, ruch z kolizjami, skok, ciosy i blok, miejsce startu i kamera zza pleców.
 import * as THREE from 'three';
 import { attackOf, createFighter, swingClipTime } from './combat.js';
-import { CAMERA, PLAYER, SPAWN } from './config.js';
+import { CAMERA, JUMP, PLAYER, SPAWN } from './config.js';
 import { clearDistance, heightAt, moveWithCollisions, shorePoint } from './world.js';
 
 const { clamp, damp } = THREE.MathUtils;
@@ -10,6 +10,7 @@ const round2 = (v) => Math.round(v * 100) / 100;
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'];
 const MAX_MOUSE_JUMP = 400; // większe skoki to błąd przeglądarki przy łapaniu myszy
 const LEFT = 0, MIDDLE = 1, RIGHT = 2;
+const JUMP_SPEED = Math.sqrt(2 * JUMP.gravity * JUMP.height); // tyle, żeby szczyt skoku wypadł na JUMP.height
 
 // Miejsce na brzegu najdalej od innych graczy, a gdy nikogo nie ma, losowe.
 export function pickSpawn(others) {
@@ -23,18 +24,22 @@ export function pickSpawn(others) {
   return best;
 }
 
-// events: { getOthers(): [{ x, z }] żywych graczy, onAttack(heavy), onStrike(heavy), onTired(), onRespawn() }
+// events: { getOthers(): [{ x, z }] żywych graczy, onWindup(heavy), onStrike(heavy): cios wyprowadzony,
+//   onHit(heavy, attack): chwila trafienia, onCancel(), onTired(), onRespawn() }
 export function createPlayer(viking, camera, canvas, events) {
   const pos = new THREE.Vector3(), vel = { x: 0, z: 0 }, view = { yaw: 0, pitch: CAMERA.startPitch };
   const keys = new Set(), head = new THREE.Vector3(), target = new THREE.Vector3(), fighter = createFighter();
   const back = new THREE.Vector3(), right = new THREE.Vector3();
   let bodyYaw = 0, cameraDistance = CAMERA.distance, cameraSide = CAMERA.side, active = false, moved = false, blockHeld = false;
+  let heldBy = null; // przycisk, który trzyma zamach
+  let grounded = true, riseSpeed = 0;
 
   function placeAt(x, z, yaw = view.yaw) {
     pos.set(x, 0, z);
     moveWithCollisions(pos, 0, 0);
     pos.y = heightAt(pos.x, pos.z);
-    vel.x = vel.z = 0;
+    vel.x = vel.z = riseSpeed = 0;
+    grounded = true;
     view.yaw = bodyYaw = yaw;
     head.set(pos.x, pos.y + CAMERA.height, pos.z);
     cameraDistance = CAMERA.distance;
@@ -50,34 +55,67 @@ export function createPlayer(viking, camera, canvas, events) {
     if (document.pointerLockElement !== canvas) canvas.requestPointerLock()?.catch?.(() => {});
   }
 
-  function attack(heavy) {
-    const result = fighter.startAttack(heavy);
-    if (result === 'started') events.onAttack(heavy);
-    else if (result === 'tired') events.onTired();
-    return result;
+  // Zamach trwa, dopóki trzymany jest ten sam przycisk, który go zaczął.
+  function pressAttack(button, heavy) {
+    const result = fighter.startWindup(heavy);
+    if (result === 'started') {
+      heldBy = button;
+      events.onWindup(heavy);
+    } else if (result === 'tired') events.onTired();
+  }
+  function releaseAttack(button) {
+    if (heldBy === button) heldBy = null;
+  }
+  function cancelAttack() {
+    heldBy = null;
+    if (fighter.cancelWindup()) events.onCancel();
   }
 
+  function jump() {
+    if (!grounded) return;
+    const result = fighter.startJump();
+    if (result === 'tired') events.onTired();
+    if (result !== 'started') return;
+    grounded = false;
+    riseSpeed = JUMP_SPEED;
+    moved = true;
+  }
+
+  // Menu, Esc i utrata fokusu: nic nie jest wciśnięte, a zamach przepada bez ciosu.
   function releaseAll() {
     keys.clear();
     blockHeld = false;
+    cancelAttack();
   }
 
   addEventListener('keydown', (e) => {
     if (!active) return;
     if (MOVE_KEYS.includes(e.code)) keys.add(e.code);
-    if (e.code === 'KeyE' && !e.repeat) attack(true);
+    if (e.code === 'Space') e.preventDefault(); // inaczej spacja naciska ostatnio kliknięty przycisk
+    if (e.repeat) return; // przytrzymany klawisz nie powtarza skoku ani zamachu
+    if (e.code === 'Space') jump();
+    if (e.code === 'KeyE') pressAttack('KeyE', true);
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    releaseAttack(e.code);
+  });
   addEventListener('blur', releaseAll);
   canvas.addEventListener('click', () => { if (active) lockMouse(); });
   document.addEventListener('mousedown', (e) => {
     if (active && e.button === MIDDLE) e.preventDefault(); // inaczej scroll włącza autoprzewijanie
     if (!hasMouse()) return; // pierwsze kliknięcie tylko łapie mysz
-    if (e.button === LEFT) attack(false);
-    if (e.button === MIDDLE) attack(true);
-    if (e.button === RIGHT) blockHeld = true;
+    if (e.button === LEFT) pressAttack(LEFT, false);
+    if (e.button === MIDDLE) pressAttack(MIDDLE, true);
+    if (e.button === RIGHT) {
+      blockHeld = true;
+      cancelAttack();
+    }
   });
-  document.addEventListener('mouseup', (e) => { if (e.button === RIGHT) blockHeld = false; });
+  document.addEventListener('mouseup', (e) => {
+    if (e.button === RIGHT) blockHeld = false;
+    releaseAttack(e.button);
+  });
   document.addEventListener('auxclick', (e) => { if (active && e.button === MIDDLE) e.preventDefault(); });
   document.addEventListener('contextmenu', (e) => { if (active) e.preventDefault(); });
   document.addEventListener('mousemove', (e) => {
@@ -112,6 +150,19 @@ export function createPlayer(viking, camera, canvas, events) {
     }
   }
 
+  // Na ziemi stopy trzymają się terenu, w powietrzu działa grawitacja, a ląduje się na wysokości ziemi pod nogami.
+  function updateHeight(dt) {
+    const ground = heightAt(pos.x, pos.z);
+    if (!grounded) {
+      pos.y += riseSpeed * dt - (JUMP.gravity * dt * dt) / 2;
+      riseSpeed -= JUMP.gravity * dt;
+      if (pos.y > ground) return;
+      grounded = true;
+      riseSpeed = 0;
+    }
+    pos.y = ground;
+  }
+
   function updateMovement(dt) {
     const forward = keys.has('KeyW') - keys.has('KeyS'), right = keys.has('KeyD') - keys.has('KeyA');
     const slow = fighter.blocking || keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -129,7 +180,7 @@ export function createPlayer(viking, camera, canvas, events) {
     const push = fighter.pushStep(dt);
     moveWithCollisions(pos, push.x, push.z);
     if (!fighter.dead) separateFromOthers(dt);
-    pos.y = heightAt(pos.x, pos.z);
+    updateHeight(dt);
 
     if (!fighter.dead) bodyYaw += wrapAngle(view.yaw - bodyYaw) * (1 - Math.exp(-PLAYER.turnSpeed * dt));
     const { swing } = fighter;
@@ -138,8 +189,8 @@ export function createPlayer(viking, camera, canvas, events) {
     viking.update(dt, {
       speed: Math.hypot(vel.x, vel.z),
       moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw),
-      swing: swing ? swingClipTime(swing.heavy, swing.time) : null,
-      blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, isProtected: fighter.protected,
+      swing: swing ? swingClipTime(swing) : null,
+      blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, airborne: !grounded, isProtected: fighter.protected,
     });
   }
 
@@ -160,7 +211,13 @@ export function createPlayer(viking, camera, canvas, events) {
   }
 
   return {
-    pos, vel, view, keys, fighter, placeAt, lockMouse, attack,
+    pos, vel, view, keys, fighter, placeAt, lockMouse, pressAttack, releaseAttack, cancelAttack, jump,
+    // Szybkie kliknięcie: cios wychodzi sam po najkrótszym zamachu.
+    attack(heavy) {
+      pressAttack('click', heavy);
+      releaseAttack('click');
+    },
+    get grounded() { return grounded; },
     get moved() { return moved; },
     get blockHeld() { return blockHeld; },
     set blockHeld(value) { blockHeld = value; },
@@ -181,20 +238,28 @@ export function createPlayer(viking, camera, canvas, events) {
     },
     // Cios od gracza z kierunku (dx, dz). Zwraca skutek albo null.
     takeHit(heavy, dx, dz) {
-      const result = fighter.takeHit(heavy, dx, dz, view.yaw);
+      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw);
       if (result) viking.showHit(result.blocked);
+      if (winding && !fighter.winding) cancelAttack(); // ogłuszenie i śmierć opuszczają miecz
       return result;
     },
-    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths]
+    // Nasz cios trafił w tarczę gracza, od którego do nas jest kierunek (dx, dz).
+    bounceOff(heavy, dx, dz) {
+      cancelAttack();
+      fighter.bounceOff(heavy, dx, dz);
+    },
+    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift]
     snapshot: () => [
       ...[pos.x, pos.z, wrapAngle(fighter.dead ? bodyYaw : view.yaw), vel.x, vel.z].map(round2),
       fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths,
+      round2(Math.max(0, pos.y - heightAt(pos.x, pos.z))),
     ],
     update(dt) {
-      const { strike, respawned } = fighter.update(dt, blockHeld);
+      const { released, hit, respawned } = fighter.update(dt, { block: blockHeld, holding: heldBy !== null, grounded });
       if (respawned) events.onRespawn();
+      if (released) events.onStrike(released.heavy);
       updateMovement(dt);
-      if (strike) events.onStrike(strike.heavy, attackOf(strike.heavy));
+      if (hit) events.onHit(hit.heavy, attackOf(hit.heavy));
       updateCamera(dt);
     },
   };
