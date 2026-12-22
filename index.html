@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wikingowie</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bfdfea; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #hint {
+        position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%);
+        max-width: calc(100vw - 32px); box-sizing: border-box; padding: 12px 18px; border-radius: 8px;
+        background: rgb(28 34 40 / 0.82); color: #f4efe2;
+        font: 500 16px/1.45 system-ui, sans-serif; text-align: center; pointer-events: none;
+      }
+      #hint[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hint" role="status">Wczytywanie wyspy…</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

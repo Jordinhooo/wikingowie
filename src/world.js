@@ -1,0 +1,267 @@
+// Wyspa, woda, drzewa, kamienie, światło i kolizje.
+// Kształt mapy zależy tylko od WORLD.seed, więc każdy gracz widzi i omija to samo.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, WORLD } from './config.js';
+import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
+
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const SKY = '#bfdfea';
+
+// ---------- kształt terenu ----------
+
+const NOISE_SIZE = 64;
+const shapeRandom = rng(WORLD.seed);
+const shorePhase = [0, 0, 0].map(() => shapeRandom() * Math.PI * 2);
+const noiseTable = Float32Array.from({ length: NOISE_SIZE * NOISE_SIZE }, () => shapeRandom());
+
+function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = smoothstep(x - ix, 0, 1), fz = smoothstep(z - iz, 0, 1);
+  const at = (i, j) => noiseTable[(j & (NOISE_SIZE - 1)) * NOISE_SIZE + (i & (NOISE_SIZE - 1))];
+  return lerp(lerp(at(ix, iz), at(ix + 1, iz), fx), lerp(at(ix, iz + 1), at(ix + 1, iz + 1), fx), fz);
+}
+
+function shoreRadiusAt(angle) {
+  return WORLD.shoreRadius + Math.sin(angle * 2 + shorePhase[0])
+    + 0.7 * Math.sin(angle * 3 + shorePhase[1]) + 0.5 * Math.sin(angle * 5 + shorePhase[2]);
+}
+
+function shapeHeight(x, z) {
+  const r = Math.hypot(x, z), shore = shoreRadiusAt(Math.atan2(z, x));
+  if (r > WORLD.wallRadius)
+    return -lerp(WORLD.wallDepth, WORLD.seaDepth, smoothstep(r, WORLD.wallRadius + 1, WORLD.wallRadius + 18));
+  if (r > shore) return -WORLD.wallDepth * (r - shore) / (WORLD.wallRadius - shore);
+  const inland = shore - r;
+  const beach = WORLD.beachHeight * (1 - Math.exp(-inland / 5));
+  const bumps = smoothstep(0.7 * noise(x / 13, z / 13) + 0.3 * noise(x / 6 + 20, z / 6 + 20), 0.25, 0.75);
+  const hills = WORLD.hillHeight * bumps * smoothstep(inland, 4, 14);
+  const outsideClearing = smoothstep(r, WORLD.clearingRadius - 3, WORLD.clearingRadius + 4);
+  return lerp(WORLD.clearingHeight, beach + hills, outsideClearing);
+}
+
+// Teren to siatka trójkątów równobocznych. Punkt (i, j) leży w x = (i + j/2) * cell, z = j * ROW.
+const ROW = WORLD.cell * Math.sqrt(3) / 2;
+const ROWS = Math.ceil(WORLD.terrainRadius / ROW) + 1;
+const COLS = Math.ceil(WORLD.terrainRadius / WORLD.cell + ROWS / 2) + 1;
+const WIDTH = COLS * 2 + 1;
+const gridX = (i, j) => (i + j / 2) * WORLD.cell;
+const gridHeights = new Float32Array(WIDTH * (ROWS * 2 + 1));
+for (let j = -ROWS; j <= ROWS; j++)
+  for (let i = -COLS; i <= COLS; i++)
+    gridHeights[(j + ROWS) * WIDTH + i + COLS] = shapeHeight(gridX(i, j), j * ROW);
+const gridHeight = (i, j) =>
+  Math.abs(i) > COLS || Math.abs(j) > ROWS ? -WORLD.seaDepth : gridHeights[(j + ROWS) * WIDTH + i + COLS];
+
+// Wysokość dokładnie na narysowanym trójkącie, więc stopy nie wiszą i nie zapadają się.
+export function heightAt(x, z) {
+  const v = z / ROW, u = x / WORLD.cell - v / 2;
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+  const right = gridHeight(i + 1, j), below = gridHeight(i, j + 1);
+  if (fu + fv <= 1) {
+    const near = gridHeight(i, j);
+    return near + fu * (right - near) + fv * (below - near);
+  }
+  const far = gridHeight(i + 1, j + 1);
+  return far + (1 - fu) * (below - far) + (1 - fv) * (right - far);
+}
+
+// ---------- drzewa i kamienie ----------
+
+// { kind, variant, x, z, scale, turn, radius, top }
+export const obstacles = placeObstacles();
+
+function placeObstacles() {
+  const random = rng(WORLD.seed + 1), placed = [];
+  for (const [kind, spec] of Object.entries(OBSTACLES)) {
+    let left = spec.count;
+    for (let tries = 0; left > 0 && tries < 20000; tries++) {
+      const angle = random() * Math.PI * 2;
+      const distance = Math.sqrt(random()) * (WORLD.shoreRadius + 3);
+      const scale = lerp(...OBSTACLE_SCALE, random());
+      const variant = Math.floor(random() * OBSTACLE_VARIANTS);
+      const turn = random() * Math.PI * 2;
+      const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance, radius = spec.radius * scale;
+      if (distance < WORLD.clearingRadius + radius) continue;
+      if (distance > shoreRadiusAt(angle) - spec.shoreGap) continue;
+      if (placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + radius + WORLD.minGap)) continue;
+      placed.push({ kind, variant, x, z, scale, turn, radius, top: heightAt(x, z) + spec.top * scale });
+      left--;
+    }
+  }
+  return placed;
+}
+
+// ---------- kolizje ----------
+
+function resolveCollisions(pos) {
+  for (let pass = 0; pass < 3; pass++) {
+    let touched = false;
+    for (const o of obstacles) {
+      const dx = pos.x - o.x, dz = pos.z - o.z, min = o.radius + PLAYER.radius;
+      if (Math.abs(dx) >= min || Math.abs(dz) >= min) continue;
+      const d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      pos.x = o.x + (d > 0 ? dx / d : 1) * min;
+      pos.z = o.z + (d > 0 ? dz / d : 0) * min;
+      touched = true;
+    }
+    if (!touched) break;
+  }
+  const r = Math.hypot(pos.x, pos.z);
+  if (r > WORLD.wallRadius) {
+    pos.x *= WORLD.wallRadius / r;
+    pos.z *= WORLD.wallRadius / r;
+  }
+}
+
+// Przesuwa gracza krótkimi krokami, więc szybki ruch nie przeskoczy przez pień ani ścianę.
+export function moveWithCollisions(pos, dx, dz) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / WORLD.maxStep));
+  for (let i = 0; i < steps; i++) {
+    pos.x += dx / steps;
+    pos.z += dz / steps;
+    resolveCollisions(pos);
+  }
+}
+
+// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim wejdzie w drzewo lub kamień.
+export function clearDistance(from, dir, max) {
+  const step = 0.1, margin = 0.15;
+  for (let d = step; d <= max; d += step) {
+    const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
+    for (const o of obstacles)
+      if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return d - step;
+  }
+  return max;
+}
+
+// ---------- grafika ----------
+
+function terrainColor(height, x, z) {
+  const patch = noise(x / 5 + 40, z / 5 + 40);
+  if (height < -1.4) return '#5f8f93';
+  if (height < -0.35) return '#a59c78';
+  if (height < 0.05) return '#c4aa7a';
+  if (height < 0.42 + patch * 0.2) return '#dcc48c';
+  if (Math.hypot(x, z) < WORLD.clearingRadius - 1 + patch * 2) return '#93a957';
+  return patch > 0.55 ? '#7f9f4a' : '#6f9345';
+}
+
+function makeTerrain() {
+  const byColor = new Map();
+  const addFace = (...points) => {
+    const [x, y, z] = [0, 1, 2].map((k) => (points[0][k] + points[1][k] + points[2][k]) / 3);
+    if (Math.hypot(x, z) > WORLD.terrainRadius) return;
+    const color = terrainColor(y, x, z);
+    if (!byColor.has(color)) byColor.set(color, []);
+    byColor.get(color).push(...points.flat());
+  };
+  const point = (i, j) => [gridX(i, j), gridHeight(i, j), j * ROW];
+  for (let j = -ROWS; j < ROWS; j++)
+    for (let i = -COLS; i < COLS; i++) {
+      addFace(point(i, j), point(i, j + 1), point(i + 1, j));
+      addFace(point(i + 1, j), point(i, j + 1), point(i + 1, j + 1));
+    }
+  const random = rng(WORLD.seed + 2);
+  const parts = [...byColor].map(([color, positions]) =>
+    paint(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)), color, random));
+  const mesh = new THREE.Mesh(mergeGeometries(parts), lowPolyMaterial());
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+function makeObstacleMeshes() {
+  const make = { pine: makePine, oak: makeOak, rock: makeRock }, material = lowPolyMaterial(), meshes = [];
+  const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), scale = new THREE.Vector3();
+  const rotation = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  Object.keys(OBSTACLES).forEach((kind, k) => {
+    for (let variant = 0; variant < OBSTACLE_VARIANTS; variant++) {
+      const list = obstacles.filter((o) => o.kind === kind && o.variant === variant);
+      if (!list.length) continue;
+      const mesh = new THREE.InstancedMesh(make[kind](WORLD.seed + 100 * (k + 1) + variant), material, list.length);
+      list.forEach((o, i) => {
+        position.set(o.x, heightAt(o.x, o.z) - OBSTACLES[kind].sink * o.scale, o.z);
+        mesh.setMatrixAt(i, matrix.compose(position, rotation.setFromAxisAngle(up, o.turn), scale.setScalar(o.scale)));
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      meshes.push(mesh);
+    }
+  });
+  return meshes;
+}
+
+const WATER_SIZE = 320, WATER_SEGMENTS = 72, WAVE_RADIUS = 80;
+
+function makeWater() {
+  // Gęsta siatka przy wyspie, rzadka przy horyzoncie, wszystko w jednej tafli bez szwu.
+  const geometry = new THREE.PlaneGeometry(2, 2, WATER_SEGMENTS, WATER_SEGMENTS).rotateX(-Math.PI / 2);
+  const p = geometry.attributes.position, stretch = (t) => WATER_SIZE * (0.3 * t + 0.7 * t ** 3);
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, stretch(p.getX(i)), 0, stretch(p.getZ(i)));
+  p.setUsage(THREE.DynamicDrawUsage);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    color: '#3f94ad', transparent: true, opacity: 0.72, flatShading: true, roughness: 0.35, metalness: 0,
+  }));
+  mesh.frustumCulled = false;
+  const update = (time) => {
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), calm = clamp(1 - Math.hypot(x, z) / WAVE_RADIUS, 0, 1);
+      if (calm > 0)
+        p.setY(i, 0.09 * calm * (Math.sin(x * 0.55 + time * 1.1) + Math.sin(z * 0.7 - time * 0.9 + x * 0.2)));
+    }
+    p.needsUpdate = true;
+  };
+  return { mesh, update };
+}
+
+function makeSeabed() {
+  const mesh = new THREE.Mesh(
+    new THREE.CircleGeometry(WATER_SIZE, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: '#5f8f93', roughness: 1 }),
+  );
+  mesh.position.y = -WORLD.seaDepth - 0.05;
+  return mesh;
+}
+
+const SHADOW_HALF = 30, SHADOW_MAP = 2048, SHADOW_AHEAD = 12;
+
+function makeSun() {
+  const sun = new THREE.DirectionalLight('#ffe2b8', 2.6), offset = new THREE.Vector3(-34, 46, 22);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  sun.shadow.normalBias = 0.04;
+  sun.shadow.bias = -0.0004;
+  Object.assign(sun.shadow.camera, {
+    left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 1, far: 140,
+  });
+  const toLight = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
+  const toWorld = toLight.clone();
+  toLight.invert();
+  const texel = (2 * SHADOW_HALF) / SHADOW_MAP, center = new THREE.Vector3();
+  // Cień idzie za graczem skokami o cały piksel mapy cieni, dzięki temu krawędzie nie migoczą.
+  const follow = (pos, yaw) => {
+    center.set(pos.x + Math.sin(yaw) * SHADOW_AHEAD, 0, pos.z + Math.cos(yaw) * SHADOW_AHEAD).applyQuaternion(toLight);
+    center.x = Math.round(center.x / texel) * texel;
+    center.y = Math.round(center.y / texel) * texel;
+    center.applyQuaternion(toWorld);
+    sun.target.position.copy(center);
+    sun.position.copy(center).add(offset);
+  };
+  return { sun, follow };
+}
+
+export function createWorld(scene) {
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 45, 210);
+  const water = makeWater(), { sun, follow } = makeSun();
+  scene.add(makeTerrain(), makeSeabed(), water.mesh, ...makeObstacleMeshes());
+  scene.add(new THREE.HemisphereLight('#dcefff', '#8a7a52', 1.7), sun, sun.target);
+  return {
+    update(time, playerPos, viewYaw) {
+      water.update(time);
+      follow(playerPos, viewYaw);
+    },
+  };
+}
