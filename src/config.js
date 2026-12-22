@@ -96,6 +96,21 @@ export const NETWORK = {
   profileWait: 1000, // ms, potem gracz bez profilu pojawia się jako „Wiking”
 };
 
+export const SOUND = {
+  volume: 0.7, // na start, potem decyduje suwak
+  nearDistance: 3, // do tej odległości pełna głośność
+  rolloff: 1.3,
+  maxDistance: 45,
+  maxVoices: 40,
+  waveNear: 0.35, // głośność fal na brzegu i w głębi wyspy
+  waveFar: 0.02,
+  waveReach: 24,
+  loudness: {
+    swingLight: 0.35, swingHeavy: 0.5, hurtLight: 0.8, hurtHeavy: 1, shield: 0.8, guardBreak: 1, death: 0.9, respawn: 0.4,
+    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5,
+  },
+};
+
 export const NAME_TAG = {
   y: 2.06, // dolna krawędź napisu
   size: 0.24, // wysokość napisu w metrach

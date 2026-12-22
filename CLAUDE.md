@@ -1,6 +1,8 @@
-# Wikingowie: przeglądarkowe PvP low poly
+# Wikingowie: przeglądarkowa gra low poly
 
-Gra 3D dla 2-8 znajomych. Jeden gracz tworzy pokój i wysyła link, reszta wchodzi i biją się na wyspie.
+Gra 3D dla 2-8 znajomych. Jeden gracz tworzy pokój i wysyła link, reszta wchodzi i razem są na wyspie.
+Na razie powstaje baza gry. Kierunek (eksploracja, PvP albo survival) wybiorę później, więc nie zakładaj, że to tylko PvP:
+broń, postacie niezależne i budynki to osobne moduły.
 Nie ma serwera gry: przeglądarki łączą się bezpośrednio (WebRTC). Strona to same pliki statyczne.
 
 Rozmawiaj ze mną po polsku. Teksty w grze po polsku. Kod i nazwy zmiennych po angielsku.
@@ -24,7 +26,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
-`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników).
+`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki).
 
 ## Model viking.glb
 
@@ -104,6 +106,13 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   W zamachu skok nie może zabrać staminy potrzebnej na cios. Drzewa, kamienie i ściana zatrzymują też w powietrzu.
 - Cios trafia tylko przy różnicy wysokości stóp poniżej 1,5 m.
 - Śmierć: odrodzenie po 4 s na brzegu, najdalej od innych, 2 s nietykalności (postać miga). Życie wraca 5/s po 8 s bez obrażeń.
+
+## Dźwięki
+
+- Liczone w kodzie w `sound.js` (warstwy szumu i tonów), bez plików. Głośności i odległości są w `SOUND` w `config.js`.
+- Własną postać słychać pośrodku, innych z kierunku i odległości. Kroki zależą od podłoża (`surfaceAt`), fale od odległości do brzegu.
+- Przeglądarka pozwala grać dopiero po pierwszym kliknięciu. W ukrytej karcie dźwięk milknie.
+- `__game.sound.log` zapisuje w trybie deweloperskim, co i kiedy zagrało, bo w testach nic nie słychać.
 
 ## Sieć (każdy odpowiada za siebie, nie ma hosta)
 

@@ -35,7 +35,7 @@ export function parseState(data) {
   return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift };
 }
 
-// events: { onAppear(profile), onDisappear(profile), onChange() }
+// events: { onAppear(profile), onDisappear(profile), onChange(), onMove(kind, position, strength), onRespawn(position) }
 export function createRemotes(scene, events) {
   const players = new Map();
 
@@ -52,6 +52,7 @@ export function createRemotes(scene, events) {
     const { name, color } = profileOf(p);
     p.viking = createViking(PLAYER_COLORS[color].hex);
     p.viking.setName(name);
+    p.viking.listeners.onMove = (kind, strength) => events.onMove(kind, p.viking.root.position, strength);
     scene.add(p.viking.root);
     events.onAppear({ name, color });
     events.onChange();
@@ -110,7 +111,9 @@ export function createRemotes(scene, events) {
       if (late > NETWORK.maxGuess) vx = vz = 0;
       lift = Math.max(0, lift - (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
     }
+    const wasDead = p.dead;
     Object.assign(p, { x, y: heightAt(x, z) + lift, z, dead: a.pose === POSE.dead });
+    if (wasDead && !p.dead) events.onRespawn(p);
     updateSwing(p, dt, now, a.pose);
     viking.root.position.set(p.x, p.y, p.z);
     viking.root.rotation.y = yaw;

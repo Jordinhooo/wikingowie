@@ -37,10 +37,15 @@ legend { padding: 0; margin-bottom: 10px; }
 .row { display: flex; gap: 8px; margin-top: 6px; }
 .field > .row { margin-top: 0; }
 
-input:not([type="radio"]) {
+input:not([type="radio"], [type="range"], [type="checkbox"]) {
   width: 100%; min-width: 0; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel-raised); color: var(--text); font: inherit; font-weight: 400;
 }
+#sound { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+#sound .row { align-items: center; gap: 20px; }
+#volume { flex: 1; min-width: 0; height: 28px; accent-color: var(--gold); }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--gold); }
 #code { text-transform: uppercase; letter-spacing: 0.08em; }
 input[aria-invalid="true"] { border-color: #f0907a; }
 

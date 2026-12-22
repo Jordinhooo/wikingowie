@@ -6,6 +6,7 @@ import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
 import { createPlayer } from './player.js';
 import { createRemotes } from './remote.js';
+import { createSound } from './sound.js';
 import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadVikingModel } from './viking.js';
 import * as world from './world.js';
@@ -32,7 +33,25 @@ async function start() {
   let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
   let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
+  const sound = createSound();
+  // Bez `position` dźwięk należy do własnej postaci.
+  function soundMove(kind, position, strength) {
+    const { x, y, z } = position ?? player.pos;
+    const surface = world.surfaceAt(x, z), at = position && { x, y, z };
+    if (kind === 'step' || surface === 'water') sound.play(`step${surface[0].toUpperCase()}${surface.slice(1)}`, at, strength);
+    if (kind !== 'step') sound.play(kind, at, strength);
+  }
+  // Skutek ciosu słychać u trafionego: `at` to jego miejsce albo null, gdy to my.
+  function soundHit({ damage, blocked, broken }, at) {
+    if (blocked) sound.play('shield', at);
+    else if (broken) sound.play('guardBreak', at);
+    else sound.play(damage > attackOf(false).damage ? 'hurtHeavy' : 'hurtLight', at);
+  }
+  const placeOf = (id) => remotes.positions().find((p) => p.id === id);
+
   const remotes = createRemotes(scene, {
+    onMove: soundMove,
+    onRespawn: ({ x, y, z }) => sound.play('respawn', { x, y, z }),
     onAppear: ({ name }) => ui.toast(`${name} jest na wyspie`),
     onDisappear: ({ name }) => ui.toast(`${name} znika z wyspy`),
     onChange: () => showPlayers(),
@@ -41,12 +60,19 @@ async function start() {
   const player = createPlayer(viking, camera, canvas, {
     getOthers: alive,
     onWindup: (heavy) => session?.net.sendEvent({ t: 'windup', heavy }),
-    onStrike: (heavy) => session?.net.sendEvent({ t: 'strike', heavy }),
+    onStrike(heavy) {
+      session?.net.sendEvent({ t: 'strike', heavy });
+      sound.play(heavy ? 'swingHeavy' : 'swingLight');
+    },
     onCancel: () => session?.net.sendEvent({ t: 'cancel' }),
     onHit: hitTargets,
     onTired: () => ui.showTired(),
-    onRespawn: () => player.spawn(alive()),
+    onRespawn() {
+      player.spawn(alive());
+      sound.play('respawn');
+    },
   });
+  viking.listeners.onMove = (kind, strength) => soundMove(kind, null, strength);
   const ui = createUI({
     onProfile({ name, color }) {
       viking.setColor(PLAYER_COLORS[color].hex);
@@ -55,7 +81,8 @@ async function start() {
     onEnter: enter,
     onResume: resume,
     onLeave: () => leave(),
-  });
+    onVolume: sound.setVolume,
+  }, sound.settings);
 
   // ---------- pokój ----------
 
@@ -161,7 +188,9 @@ async function start() {
     const result = player.takeHit(heavy, dx, dz);
     if (!result) return;
     session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken });
+    soundHit(result, null);
     if (!result.killed) return;
+    sound.play('death');
     session.killer = remotes.nameOf(id);
     session.net.sendEvent({ t: 'death', by: id });
     ui.toast(`${session.killer} zabija: ${session.profile.name}`);
@@ -169,7 +198,7 @@ async function start() {
 
   // Gracz `id` zablokował nasz cios. Siłę bierzemy z własnego zapisu trafienia, nie z wiadomości.
   function bounceOff(id) {
-    const hit = session.hitsGiven.get(id), blocker = remotes.positions().find((p) => p.id === id);
+    const hit = session.hitsGiven.get(id), blocker = placeOf(id);
     if (!hit || hit.bounced || !blocker || performance.now() - hit.at > NETWORK.recoilWindow) return;
     hit.bounced = true;
     const dx = player.pos.x - blocker.x, dz = player.pos.z - blocker.z, distance = Math.hypot(dx, dz) || 1;
@@ -179,6 +208,12 @@ async function start() {
   function handleEvent(id, data) {
     const event = parseEvent(data);
     if (!event) return;
+    const place = placeOf(id), at = place && { x: place.x, y: place.y, z: place.z };
+    if (at) {
+      if (event.t === 'strike') sound.play(event.heavy ? 'swingHeavy' : 'swingLight', at);
+      if (event.t === 'hurt') soundHit({ ...event, damage: event.dmg }, at);
+      if (event.t === 'death') sound.play('death', at);
+    }
     if (event.t === 'windup') remotes.showWindup(id, event.heavy);
     if (event.t === 'strike') remotes.showStrike(id, event.heavy);
     if (event.t === 'cancel') remotes.showCancel(id);
@@ -273,6 +308,7 @@ async function start() {
       player.update(dt);
       remotes.update(dt, camera);
       island.update(time, player.pos, player.view.yaw);
+      sound.listen({ x: player.pos.x, y: player.pos.y + CAMERA.height, z: player.pos.z }, player.view.yaw, world.shoreDistance(player.pos.x, player.pos.z));
     } else {
       updateMenuView(dt);
       island.update(time, viking.root.position, Math.PI);
@@ -299,7 +335,7 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, ui, world, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, ui, sound, world, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

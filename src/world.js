@@ -98,6 +98,18 @@ export function shorePoint(angle, inland) {
   return { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
 }
 
+// Metry do linii wody, ujemne w morzu.
+export const shoreDistance = (x, z) => shoreRadiusAt(Math.atan2(z, x)) - Math.hypot(x, z);
+
+const sandLimit = (x, z) => 0.42 + 0.2 * noise(x / 5 + 40, z / 5 + 40);
+
+// Po czym się chodzi: 'water', 'sand' albo 'grass', zgodnie z kolorem terenu.
+export function surfaceAt(x, z) {
+  const height = heightAt(x, z);
+  if (height < -0.03) return 'water';
+  return height < sandLimit(x, z) ? 'sand' : 'grass';
+}
+
 // ---------- kolizje ----------
 
 function resolveCollisions(pos) {
@@ -149,7 +161,7 @@ function terrainColor(height, x, z) {
   if (height < -1.4) return '#5f8f93';
   if (height < -0.35) return '#a59c78';
   if (height < 0.05) return '#c4aa7a';
-  if (height < 0.42 + patch * 0.2) return '#dcc48c';
+  if (height < sandLimit(x, z)) return '#dcc48c';
   if (Math.hypot(x, z) < WORLD.clearingRadius - 1 + patch * 2) return '#93a957';
   return patch > 0.55 ? '#7f9f4a' : '#6f9345';
 }

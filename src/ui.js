@@ -47,8 +47,8 @@ export function takeMessage() {
   }
 }
 
-// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave() }
-export function createUI(actions) {
+// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted) }
+export function createUI(actions, { volume, muted }) {
   const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
   let { name: savedName, color } = loadProfile(), createdRoom = '', shownScores = '';
@@ -96,6 +96,12 @@ export function createUI(actions) {
     $('#colors').append(label);
   });
   $('#color-name').textContent = PLAYER_COLORS[color].name;
+
+  const volumeInput = $('#volume'), mutedInput = $('#muted');
+  volumeInput.value = Math.round(volume * 100);
+  mutedInput.checked = muted;
+  for (const input of [volumeInput, mutedInput])
+    input.addEventListener('input', () => actions.onVolume(volumeInput.value / 100, mutedInput.checked));
 
   function show(screen) {
     menu.hidden = !screen;

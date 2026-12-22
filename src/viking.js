@@ -128,6 +128,7 @@ export function createViking(teamHex) {
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
   let air = 0, landLeft = 0, wasAirborne = false;
+  const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land', siła 0-1)
 
   function setWeights(moving, running) {
     const still = 1 - moving, calm = 1 - strike, free = calm * (1 - guard);
@@ -148,6 +149,7 @@ export function createViking(teamHex) {
   function poseJump(dt, airborne) {
     const { blendTime, left, right, landTime, landBend, boneLength } = ANIMATION.jump;
     if (wasAirborne && !airborne) landLeft = landTime;
+    if (wasAirborne !== airborne) listeners.onMove?.(airborne ? 'jump' : 'land', 1);
     wasAirborne = airborne;
     landLeft = airborne ? 0 : Math.max(0, landLeft - dt);
     air = approach(air, airborne ? 1 : 0, dt / blendTime);
@@ -162,6 +164,7 @@ export function createViking(teamHex) {
 
   return {
     root,
+    listeners,
     actions: lower,
     upperActions: upper,
     setColor,
@@ -201,7 +204,11 @@ export function createViking(teamHex) {
       legTurn = damp(legTurn, wantedTurn, 1 / ANIMATION.blendTime, dt);
 
       const stride = lerp(ANIMATION.walkStride, ANIMATION.runStride, running);
+      const lastPhase = phase;
       phase = (phase + (backwards ? -1 : 1) * (shownSpeed / stride) * dt + 1) % 1;
+      // Stopy dotykają ziemi na początku i w połowie cyklu.
+      if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !dead)
+        listeners.onMove?.('step', clamp(shownSpeed / PLAYER.runSpeed, 0.4, 1));
       for (const layer of [lower, upper]) {
         layer.walk.time = phase * layer.walk.getClip().duration;
         layer.run.time = phase * layer.run.getClip().duration;
