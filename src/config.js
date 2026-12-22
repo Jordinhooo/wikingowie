@@ -31,7 +31,42 @@ export const PLAYER = {
   walkSpeed: 2.2,
   acceleration: 12, // jak szybko prędkość dogania klawisze (1/s)
   turnSpeed: 18, // jak szybko postać obraca się za kamerą (1/s)
-  spawn: { x: 0, z: -6, yaw: 0 },
+  pushSpeed: 6, // jak szybko gracze rozsuwają się, gdy na siebie wejdą (szybciej niż bieg)
+  health: 100,
+  stamina: 100,
+};
+
+export const SPAWN = {
+  points: 24, // miejsca startu dookoła brzegu
+  inland: 2.5, // metry od wody
+  crowded: 20, // bliżej niż tyle do innego gracza szukamy miejsca od nowa
+  settleTime: 10, // przez tyle sekund po wejściu, o ile gracz jeszcze się nie ruszył
+};
+
+export const NETWORK = {
+  sendInterval: 50, // ms, czyli 20 stanów na sekundę
+  delay: 100, // ms, z takim opóźnieniem rysujemy innych graczy
+  maxGuess: 100, // ms, jak długo przedłużać ruch bez nowych danych
+  jump: 5, // metry, większy skok przestawia postać od razu
+  maxSpeed: 25, // szybsze stany odrzucamy jako błędne
+  maxStates: 40,
+  profileWait: 1000, // ms, potem gracz bez profilu pojawia się jako „Wiking”
+};
+
+export const NAME_TAG = {
+  y: 2.2,
+  size: 0.24, // wysokość napisu w metrach
+  growFrom: 7, // od tej odległości napis rośnie, żeby dało się go przeczytać
+  maxGrow: 3.5,
+};
+
+export const MENU_VIEW = {
+  distance: 4.3,
+  narrowDistance: 7.5, // wąskie okno: panel na dole, wiking nad nim
+  narrowWidth: 760,
+  height: 1.35,
+  lookAt: 1.0,
+  spin: 0.45, // obrót podglądu (rad/s)
 };
 
 export const CAMERA = {

@@ -1,37 +1,16 @@
 // Sprawdza wyspę i chodzenie w prawdziwej przeglądarce (Chrome albo Edge z tego komputera).
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { createServer } from 'vite';
+import { runTest, shots } from './helpers.mjs';
 
-const shots = fileURLToPath(new URL('./shots/', import.meta.url));
-mkdirSync(shots, { recursive: true });
-const server = await createServer({
-  root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error', server: { port: 5199, strictPort: false, hmr: false },
-});
-await server.listen();
-const url = server.resolvedUrls.local[0];
-const launch = (channel) => chromium.launch({ channel, args: ['--ignore-gpu-blocklist', '--enable-gpu'] });
-const browser = await launch('chrome').catch(() => launch('msedge'));
+await runTest(5199, async ({ browser, url, check, watch }) => {
+  async function openGame() {
+    const page = watch(await browser.newPage({ viewport: { width: 1280, height: 720 } }));
+    await page.goto(url + '?net=local');
+    await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
+    await page.evaluate(() => __game.enter({ name: 'Test', color: 0, room: 'ETAP1' }));
+    return page;
+  }
 
-let failed = 0;
-const problems = [];
-function check(name, ok, detail) {
-  if (!ok) failed++;
-  console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}: ${detail}`);
-}
-
-async function openGame() {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
-  page.on('pageerror', (e) => problems.push(e.message));
-  await page.goto(url);
-  await page.waitForFunction(() => window.__game, null, { timeout: 30000 });
-  return page;
-}
-
-try {
   const page = await openGame();
   const mapOf = (p) => p.evaluate(() => JSON.stringify(__game.world.obstacles));
 
@@ -55,8 +34,8 @@ try {
 
   await page.mouse.click(640, 300);
   await page.waitForTimeout(300);
-  const locked = await page.evaluate(() => document.pointerLockElement?.id === 'game' && document.querySelector('#hint').hidden);
-  check('kliknięcie łapie mysz i chowa podpowiedź', locked, String(locked));
+  const locked = await page.evaluate(() => document.pointerLockElement?.id === 'game');
+  check('kliknięcie łapie mysz', locked, String(locked));
   await page.mouse.move(640, 300);
   const before = await position();
   await page.mouse.move(840, 300, { steps: 10 });
@@ -235,14 +214,4 @@ try {
     player.keys.clear();
     for (let i = 0; i < 40; i++) step(1 / 60);
   });
-
-  check('brak błędów w konsoli', problems.length === 0, problems.length ? problems.join(' | ').slice(0, 600) : 'czysto');
-} catch (error) {
-  failed++;
-  console.error(error);
-} finally {
-  await browser.close();
-  await server.close();
-}
-console.log(failed ? `\nNieudane: ${failed}` : '\nWszystko działa.');
-process.exit(failed ? 1 : 0);
+});

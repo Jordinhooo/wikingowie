@@ -10,10 +10,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/stage1.mjs"
+    "test": "node tests/stage1.mjs && node tests/stage2.mjs",
+    "test:net": "node tests/internet.mjs"
   },
   "dependencies": {
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "trystero": "0.27.0"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

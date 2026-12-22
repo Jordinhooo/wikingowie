@@ -1,0 +1,198 @@
+// Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
+import { PLAYER_COLORS } from './lowpoly.js';
+import { cleanName } from './remote.js';
+
+const $ = (selector) => document.querySelector(selector);
+const STORAGE_KEY = 'wikingowie';
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 znaki, bez mylących 0/O i 1/I
+const TOAST_MS = 4500;
+
+const cleanCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+const randomCode = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => CODE_ALPHABET[b % 32]).join('');
+const roomFromUrl = () => cleanCode(new URLSearchParams(location.search).get('room') ?? '');
+
+function inviteLink(room) {
+  const url = new URL(location.href);
+  url.searchParams.set('room', room);
+  url.hash = '';
+  return url.href;
+}
+
+function loadProfile() {
+  try {
+    const { name, color } = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
+    return { name: cleanName(name), color: Number.isInteger(color) && PLAYER_COLORS[color] ? color : 0 };
+  } catch {
+    return { name: '', color: 0 };
+  }
+}
+
+function saveProfile(profile) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch { /* tryb prywatny: gramy bez zapisu */ }
+}
+
+// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave() }
+export function createUI(actions) {
+  const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
+  const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
+  let { name: savedName, color } = loadProfile(), createdRoom = '';
+  nameInput.value = savedName;
+
+  const profile = () => ({ name: cleanName(nameInput.value), color });
+  const previewProfile = () => actions.onProfile(profile());
+
+  for (const box of document.querySelectorAll('.invite')) {
+    box.append($('#invite-template').content.cloneNode(true));
+    const link = box.querySelector('.link'), button = box.querySelector('.copy');
+    link.addEventListener('focus', () => link.select());
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(link.value);
+        button.textContent = 'Skopiowano';
+      } catch {
+        link.select(); // bez zgody na schowek zostaje Ctrl+C
+        button.textContent = 'Wciśnij Ctrl+C';
+      }
+      setTimeout(() => { button.textContent = 'Kopiuj link'; }, 2000);
+    });
+  }
+  const localOnly = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const fillInvites = (room) => {
+    for (const box of document.querySelectorAll('.invite')) {
+      box.querySelector('.room-code').textContent = room;
+      box.querySelector('.link').value = inviteLink(room);
+      box.querySelector('.note').hidden = !localOnly;
+    }
+  };
+
+  PLAYER_COLORS.forEach(({ name, hex }, i) => {
+    const label = document.createElement('label'), input = document.createElement('input'), dot = document.createElement('span');
+    Object.assign(input, { type: 'radio', name: 'color', value: i, checked: i === color });
+    input.setAttribute('aria-label', name);
+    label.title = name;
+    dot.style.background = hex;
+    input.addEventListener('change', () => {
+      color = i;
+      $('#color-name').textContent = name;
+      previewProfile();
+    });
+    label.append(input, dot);
+    $('#colors').append(label);
+  });
+  $('#color-name').textContent = PLAYER_COLORS[color].name;
+
+  function show(screen) {
+    menu.hidden = !screen;
+    for (const [name, element] of Object.entries(screens)) element.hidden = name !== screen;
+    menu.scrollTop = 0;
+  }
+
+  function showError(text, input) {
+    errorBox.textContent = text;
+    errorBox.hidden = !text;
+    for (const field of [nameInput, codeInput]) field.toggleAttribute('aria-invalid', false);
+    if (!input) return;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+
+  function readProfile() {
+    const current = profile();
+    if (!current.name) {
+      showError('Wpisz nazwę, od 1 do 16 znaków.', nameInput);
+      return null;
+    }
+    showError('');
+    nameInput.value = current.name;
+    saveProfile(current);
+    return current;
+  }
+
+  function enter(room) {
+    const current = readProfile();
+    if (!current) return;
+    history.replaceState(null, '', inviteLink(room)); // odświeżenie strony wraca do tego samego pokoju
+    fillInvites(room);
+    actions.onEnter({ ...current, room });
+  }
+
+  function create() {
+    if (!readProfile()) return;
+    createdRoom = randomCode();
+    fillInvites(createdRoom);
+    show('created');
+    $('#enter').focus();
+  }
+
+  function join() {
+    const room = cleanCode(codeInput.value);
+    if (!profile().name) return void readProfile();
+    if (room.length < 3) return showError('Wpisz kod gry od znajomego, na przykład K7MQ2.', codeInput);
+    enter(room);
+  }
+
+  function showHome(error = '') {
+    const room = roomFromUrl();
+    codeInput.value = room;
+    menu.toggleAttribute('data-invited', Boolean(room));
+    $('#join').classList.toggle('primary', Boolean(room));
+    $('#create').classList.toggle('primary', !room);
+    $('#create').textContent = room ? 'Stwórz nową grę' : 'Stwórz grę';
+    showError(error);
+    $('#toasts').replaceChildren(); // powiadomienia z gry, z której właśnie wyszliśmy
+    show('home');
+    previewProfile();
+  }
+
+  nameInput.addEventListener('input', () => {
+    showError('');
+    previewProfile();
+  });
+  codeInput.addEventListener('input', () => showError(''));
+  screens.home.addEventListener('submit', (e) => e.preventDefault());
+  screens.home.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || (e.target !== nameInput && e.target !== codeInput)) return;
+    e.preventDefault();
+    if (e.target === codeInput || codeInput.value.trim()) join();
+    else create();
+  });
+  $('#join').addEventListener('click', join);
+  $('#create').addEventListener('click', create);
+  $('#enter').addEventListener('click', () => enter(createdRoom));
+  $('#back').addEventListener('click', () => showHome());
+  $('#resume').addEventListener('click', () => actions.onResume());
+  $('#leave').addEventListener('click', () => actions.onLeave());
+
+  return {
+    get menuOpen() { return !menu.hidden; },
+    get panelSize() { return { width: menu.offsetWidth, height: menu.offsetHeight }; },
+    onPanelResize: (handler) => new ResizeObserver(handler).observe(menu),
+    showHome,
+    showPause: () => show('pause'),
+    hideMenu: () => show(null),
+    setHint(text) {
+      if ($('#hint').textContent === text && $('#hint').hidden === !text) return;
+      $('#hint').hidden = !text;
+      $('#hint').textContent = text;
+    },
+    // players: [{ name, color }], własny gracz pierwszy
+    setPlayers(room, players) {
+      $('#hud').hidden = !players.length;
+      $('#hud').textContent = `Kod: ${room}   Graczy: ${players.length}`;
+      $('#players').replaceChildren(...players.map((p) => {
+        const item = document.createElement('li'), dot = document.createElement('i');
+        dot.style.background = PLAYER_COLORS[p.color].hex;
+        item.append(dot, p.name);
+        return item;
+      }));
+    },
+    toast(text) {
+      const item = document.createElement('div');
+      item.className = 'toast';
+      item.textContent = text;
+      $('#toasts').append(item);
+      while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+      setTimeout(() => item.remove(), TOAST_MS);
+    },
+  };
+}

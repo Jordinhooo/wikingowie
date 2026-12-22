@@ -92,6 +92,12 @@ function placeObstacles() {
   return placed;
 }
 
+// Punkt na plaży, `inland` metrów od linii wody.
+export function shorePoint(angle, inland) {
+  const r = shoreRadiusAt(angle) - inland;
+  return { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+}
+
 // ---------- kolizje ----------
 
 function resolveCollisions(pos) {

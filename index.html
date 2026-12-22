@@ -5,20 +5,72 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Wikingowie</title>
     <link rel="icon" href="data:," />
-    <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #bfdfea; }
-      canvas { display: block; width: 100vw; height: 100vh; }
-      #hint {
-        position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%);
-        max-width: calc(100vw - 32px); box-sizing: border-box; padding: 12px 18px; border-radius: 8px;
-        background: rgb(28 34 40 / 0.82); color: #f4efe2;
-        font: 500 16px/1.45 system-ui, sans-serif; text-align: center; pointer-events: none;
-      }
-      #hint[hidden] { display: none; }
-    </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
+
+    <main id="menu" hidden>
+      <form id="home" novalidate>
+        <h1>Wikingowie</h1>
+        <p id="home-error" class="error" role="alert" hidden></p>
+
+        <div class="field">
+          <label for="name">Twoja nazwa</label>
+          <input id="name" maxlength="16" autocomplete="nickname" spellcheck="false" />
+        </div>
+
+        <fieldset>
+          <legend>Kolor: <span id="color-name"></span></legend>
+          <div id="colors"></div>
+        </fieldset>
+
+        <div id="actions">
+          <button id="create" type="button">Stwórz grę</button>
+          <div class="field" id="join-field">
+            <label for="code">Kod gry od znajomego</label>
+            <div class="row">
+              <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button id="join" type="button">Dołącz</button>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <section id="created" hidden>
+        <h2>Gra jest gotowa</h2>
+        <p>Wyślij znajomym link albo sam kod.</p>
+        <div class="invite"></div>
+        <button id="enter" type="button" class="primary">Wejdź na wyspę</button>
+        <button id="back" type="button">Wróć</button>
+      </section>
+
+      <section id="pause" hidden>
+        <h2>Menu</h2>
+        <p>Gra trwa dalej, inni nadal Cię widzą.</p>
+        <button id="resume" type="button" class="primary">Wróć do gry</button>
+        <div class="invite"></div>
+        <h3>Na wyspie</h3>
+        <ul id="players"></ul>
+        <button id="leave" type="button">Wyjdź z gry</button>
+      </section>
+    </main>
+
+    <template id="invite-template">
+      <p class="room-code"></p>
+      <div class="field">
+        <label>Link do gry
+          <span class="row">
+            <input class="link" readonly />
+            <button type="button" class="copy">Kopiuj link</button>
+          </span>
+        </label>
+      </div>
+      <p class="note" hidden>Ten link działa tylko na tym komputerze. Znajomi wejdą dopiero, gdy gra będzie w internecie.</p>
+    </template>
+
+    <div id="hud" hidden></div>
+    <div id="toasts" role="status"></div>
     <div id="hint" role="status">Wczytywanie wyspy…</div>
     <script type="module" src="/src/main.js"></script>
   </body>

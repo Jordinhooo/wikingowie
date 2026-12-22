@@ -1,8 +1,8 @@
-// Postać wikinga: model, kolor drużyny i animacje chodzenia.
+// Postać wikinga: model, kolor drużyny, animacje chodzenia i nazwa nad głową.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
-import { ANIMATION, PLAYER } from './config.js';
+import { ANIMATION, NAME_TAG, PLAYER } from './config.js';
 import { recolor } from './lowpoly.js';
 
 const { clamp, damp, lerp } = THREE.MathUtils;
@@ -13,14 +13,62 @@ export async function loadVikingModel() {
   model ??= await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}viking.glb`);
 }
 
+// Sprite zawsze jest zwrócony do kamery.
+function makeNameTag(name) {
+  const height = 72, font = '700 46px system-ui, "Segoe UI", sans-serif';
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(name).width) + 28;
+  canvas.height = height;
+  Object.assign(ctx, { font, textAlign: 'center', textBaseline: 'middle', lineJoin: 'round', lineWidth: 10 });
+  ctx.strokeStyle = 'rgba(24, 30, 35, 0.85)';
+  ctx.strokeText(name, canvas.width / 2, height / 2);
+  ctx.fillStyle = '#f7f1e3';
+  ctx.fillText(name, canvas.width / 2, height / 2);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false }));
+  tag.position.y = NAME_TAG.y;
+  tag.userData.aspect = canvas.width / height;
+  return tag;
+}
+
 export function createViking(teamHex) {
-  const root = cloneWithSkeleton(model.scene);
+  const root = cloneWithSkeleton(model.scene), originals = new Map();
   root.traverse((o) => {
     if (!o.isMesh) return;
-    o.geometry = recolor(o.geometry, o.name, teamHex);
+    originals.set(o, o.geometry);
     o.castShadow = o.receiveShadow = true;
     if (o.isSkinnedMesh) o.frustumCulled = false;
   });
+
+  function freeGeometries() {
+    for (const [mesh, original] of originals) if (mesh.geometry !== original) mesh.geometry.dispose();
+  }
+  function setColor(hex) {
+    freeGeometries();
+    for (const [mesh, original] of originals) mesh.geometry = recolor(original, mesh.name, hex);
+  }
+  setColor(teamHex);
+
+  let tag = null;
+  function setName(name) {
+    if (tag) {
+      tag.removeFromParent();
+      tag.material.map.dispose();
+      tag.material.dispose();
+      tag = null;
+    }
+    if (!name) return;
+    tag = makeNameTag(name);
+    root.add(tag);
+    fitName(0);
+  }
+  function fitName(cameraDistance) {
+    if (!tag) return;
+    const size = NAME_TAG.size * clamp(cameraDistance / NAME_TAG.growFrom, 1, NAME_TAG.maxGrow);
+    tag.scale.set(size * tag.userData.aspect, size, 1);
+  }
 
   const mixer = new THREE.AnimationMixer(root);
   const action = (name) => {
@@ -41,6 +89,16 @@ export function createViking(teamHex) {
   return {
     root,
     actions: { idle, walk, run },
+    setColor,
+    setName,
+    fitName,
+    dispose() {
+      root.removeFromParent();
+      setName('');
+      freeGeometries();
+      mixer.stopAllAction();
+      root.traverse((o) => o.skeleton?.dispose());
+    },
     // speed: prędkość w m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo)
     update(dt, speed, moveAngle) {
       shownSpeed = damp(shownSpeed, speed, 1 / ANIMATION.blendTime, dt);
