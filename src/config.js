@@ -70,25 +70,47 @@ export const PLAYER = {
 
 const DEGREES = Math.PI / 180;
 
+// Dane broni. ready: czy można ją wybrać. shield: czy blokuje tarczą. blockPass: część obrażeń, którą przepuszcza blok bez tarczy.
 // windup: najkrótszy zamach, dłużej trwa, dopóki przycisk jest wciśnięty. hitAt i duration liczone od wyprowadzenia ciosu.
-// push: droga odrzutu trafionego. recoil: droga odrzutu atakującego, gdy trafi w tarczę. blocked*: ile traci blokujący.
-export const ATTACKS = {
-  light: {
-    damage: 15, stamina: 15, windup: 0.25, windupSpeed: 0.6, hitAt: 0.09, duration: 0.36, reach: 2.0, arc: 100 * DEGREES,
-    push: 0.6, recoil: 0.8, blockedDamage: 0, blockedStamina: 12,
-  },
-  heavy: {
-    damage: 35, stamina: 40, windup: 0.5, windupSpeed: 0.4, hitAt: 0.09, duration: 0.36, reach: 2.4, arc: 120 * DEGREES,
-    push: 1.4, recoil: 1.5, blockedDamage: 10, blockedStamina: 35,
-  },
-};
-
-// Bronie u kowala. ready: czy można ją już wybrać.
+// push: droga odrzutu trafionego. recoil: droga odrzutu atakującego, gdy trafi w blok. blocked*: ile traci blokujący tarczą.
 export const WEAPONS = {
-  sword: { name: 'Miecz', text: 'Równy we wszystkim. Szybki cios i pełna osłona tarczy.', ready: true, light: ATTACKS.light, heavy: ATTACKS.heavy, reach: '2,0-2,4 m', shield: true },
-  spear: { name: 'Włócznia', text: 'Pchnięcie sięga najdalej, ale trzeba dobrze celować.', ready: false, light: { damage: 13, stamina: 13 }, heavy: { damage: 30, stamina: 35 }, reach: '2,8 m', shield: true },
-  axe: { name: 'Duży topór', text: 'Wolny i ciężki. Mocno odrzuca, a blok trzonkiem przepuszcza połowę obrażeń.', ready: false, light: { damage: 25, stamina: 25 }, heavy: { damage: 55, stamina: 50 }, reach: '2,3 m', shield: false },
-  bow: { name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: false, shot: { damage: [10, 25], stamina: 10 }, reach: 'daleki', shield: false },
+  sword: {
+    name: 'Miecz', text: 'Równy we wszystkim. Szybki cios i pełna osłona tarczy.', ready: true, shield: true,
+    light: {
+      damage: 15, stamina: 15, windup: 0.25, windupSpeed: 0.6, hitAt: 0.09, duration: 0.36, reach: 2.0, arc: 100 * DEGREES,
+      push: 0.6, recoil: 0.8, blockedDamage: 0, blockedStamina: 12,
+    },
+    heavy: {
+      damage: 35, stamina: 40, windup: 0.5, windupSpeed: 0.4, hitAt: 0.09, duration: 0.36, reach: 2.4, arc: 120 * DEGREES,
+      push: 1.4, recoil: 1.5, blockedDamage: 10, blockedStamina: 35,
+    },
+  },
+  spear: {
+    name: 'Włócznia', text: 'Pchnięcie sięga najdalej, ale trzeba dobrze celować.', ready: true, shield: true,
+    light: {
+      damage: 13, stamina: 13, windup: 0.25, windupSpeed: 0.6, hitAt: 0.09, duration: 0.38, reach: 2.8, arc: 40 * DEGREES,
+      push: 0.6, recoil: 0.8, blockedDamage: 0, blockedStamina: 10,
+    },
+    heavy: {
+      damage: 30, stamina: 35, windup: 0.5, windupSpeed: 0.4, hitAt: 0.1, duration: 0.42, reach: 2.8, arc: 40 * DEGREES,
+      push: 1.2, recoil: 1.4, blockedDamage: 9, blockedStamina: 31,
+    },
+  },
+  axe: {
+    name: 'Duży topór', text: 'Wolny i ciężki. Mocno odrzuca, a blok trzonkiem przepuszcza połowę obrażeń.', ready: true, shield: false, blockPass: 0.5,
+    light: {
+      damage: 25, stamina: 25, windup: 0.45, windupSpeed: 0.5, hitAt: 0.12, duration: 0.5, reach: 2.3, arc: 140 * DEGREES,
+      push: 1.1, recoil: 1.0, blockedDamage: 0, blockedStamina: 20,
+    },
+    heavy: {
+      damage: 55, stamina: 50, windup: 0.8, windupSpeed: 0.35, hitAt: 0.13, duration: 0.6, reach: 2.3, arc: 140 * DEGREES,
+      push: 2.2, recoil: 1.8, blockedDamage: 16, blockedStamina: 44,
+    },
+  },
+  bow: {
+    name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: false, shield: false,
+    shot: { damage: [10, 25], stamina: 10 },
+  },
 };
 
 export const JUMP = {

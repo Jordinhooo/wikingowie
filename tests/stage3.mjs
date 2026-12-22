@@ -146,9 +146,9 @@ function checkRules(check) {
   check('śmierć i odrodzenie', dropped && ignored === null && near(back, 4, 0.02) && shielded === null && lastMoment === null && dead.takeHit(false, ...FRONT, 0)?.damage === 15,
     `śmierć przerywa zamach, odrodzenie po ${back.toFixed(1)} s, potem 2 s nietykalności`);
 
-  const good = { t: 'hit', to: 'x', heavy: true, dx: 0, dz: 1 };
+  const good = { t: 'hit', weapon: 'sword', to: 'x', heavy: true, dx: 0, dz: 1 };
   const junk = [null, 1, 'hit', [], {}, { t: 'atak' }, { t: 'windup' }, { t: 'windup', heavy: 1 }, { t: 'strike', heavy: 'tak' }, { ...good, to: 5 }, { ...good, to: '' }, { ...good, heavy: 'tak' },
-    { ...good, dx: NaN }, { ...good, dx: 50 }, { ...good, dz: 0 }, { t: 'hurt', by: 'x', dmg: 1e9, blocked: false, broken: false }, { t: 'hurt', by: 'x', dmg: 5 }, { t: 'death' }, { t: 'death', by: {} }];
+    { ...good, dx: NaN }, { ...good, dx: 50 }, { ...good, dz: 0 }, { ...good, weapon: 'laser' }, { ...good, weapon: 'toString' }, { ...good, weapon: undefined }, { t: 'hurt', by: 'x', dmg: 1e9, blocked: false, broken: false }, { t: 'hurt', by: 'x', dmg: 5 }, { t: 'death' }, { t: 'death', by: {} }];
   check('błędne zdarzenia z sieci są odrzucane', junk.every((e) => parseEvent(e) === null) && parseEvent(good) !== null, `${junk.length} rodzajów`);
 }
 
@@ -469,7 +469,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   // ---------- oszustwa ----------
   await reset();
   const cheats = await b.evaluate(async () => {
-    const { handleEvent, session, remotes, player } = __game, [other] = remotes.positions(), hit = { t: 'hit', to: session.selfId, heavy: true, dx: 0, dz: 1 };
+    const { handleEvent, session, remotes, player } = __game, [other] = remotes.positions(), hit = { t: 'hit', weapon: 'sword', to: session.selfId, heavy: true, dx: 0, dz: 1 };
     const health = () => Math.round(player.fighter.health), results = {};
     handleEvent(other.id, { ...hit, to: 'ktos-inny' });
     results.other = health();

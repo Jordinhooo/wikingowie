@@ -47,7 +47,7 @@ export function takeMessage() {
   }
 }
 
-// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted), onCloseWeapons() }
+// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted), onWeapon(key), onCloseWeapons() }
 export function createUI(actions, { volume, muted }) {
   const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
@@ -105,12 +105,13 @@ export function createUI(actions, { volume, muted }) {
 
   // ---------- okno z bronią ----------
 
-  const facts = ({ light, heavy, shot, reach, shield }) => [
+  const meters = (...values) => `${[...new Set(values)].map((v) => String(v).replace('.', ',')).join('-')} m`;
+  const facts = ({ light, heavy, shot, shield, blockPass }) => [
     ...(shot ? [['Strzał', `${shot.damage.join('-')} obrażeń, ${shot.stamina} staminy`]] : [
       ['Lekki', `${light.damage} obrażeń, ${light.stamina} staminy`], ['Mocny', `${heavy.damage} obrażeń, ${heavy.stamina} staminy`],
     ]),
-    ['Zasięg', reach],
-    ['Tarcza', shield ? 'tak' : 'nie'],
+    ['Zasięg', shot ? 'daleki' : meters(light.reach, heavy.reach)],
+    ['Tarcza', shield ? 'tak' : blockPass ? 'nie, blok trzonkiem' : 'nie'],
   ];
   const make = (tag, text = '', className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
   for (const [key, weapon] of Object.entries(WEAPONS)) {
@@ -121,7 +122,7 @@ export function createUI(actions, { volume, muted }) {
     for (const [name, value] of facts(weapon)) list.append(make('dt', name), make('dd', value));
     card.append(make('strong', weapon.name), make('span', weapon.text), list);
     if (!weapon.ready) card.append(make('em', 'Smiðr jeszcze nad tym pracuje'));
-    card.addEventListener('click', () => actions.onCloseWeapons());
+    card.addEventListener('click', () => actions.onWeapon(key));
     $('#weapon-list').append(card);
   }
   $('#weapons-close').addEventListener('click', () => actions.onCloseWeapons());
@@ -216,9 +217,10 @@ export function createUI(actions, { volume, muted }) {
     showPause: () => show('pause'),
     hideMenu: () => show(null),
     get weaponsOpen() { return !$('#weapons').hidden; },
-    openWeapons() {
+    openWeapons(current) {
       $('#weapons').hidden = false;
-      $('#weapon-list button:enabled').focus();
+      for (const card of $('#weapon-list').children) card.setAttribute('aria-pressed', card.dataset.weapon === current);
+      $(`#weapon-list [data-weapon="${current}"]`).focus();
     },
     closeWeapons() {
       $('#weapons').hidden = true;

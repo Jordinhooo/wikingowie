@@ -4,11 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { ANIMATION, NAME_TAG, PLAYER } from './config.js';
 import { recolor } from './lowpoly.js';
+import { WEAPON_MODELS, WEAPON_MOVES } from './weapons.js';
 
 const { clamp, damp, lerp } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
 const LOWER_BODY = /^(hips|legL|legR|shinL|shinR|footL|footR)\./;
 const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#46606e');
+// Układ broni w dłoni: ostrze (Y modelu) w przód dłoni, przód topora (X) w stronę ciosu.
+const IN_HAND = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0));
+const weaponGeometries = {};
+const weaponGeometry = (key) => (weaponGeometries[key] ??= WEAPON_MODELS[key]().applyMatrix4(IN_HAND));
 let model = null, layers = null;
 
 // Każdy klip dzielimy na nogi i resztę ciała, żeby dało się bić i blokować w biegu.
@@ -123,23 +128,105 @@ export function createViking(teamHex) {
   const lower = startLayer(layers.lower), upper = startLayer(layers.upper);
 
   // Kości, które po mikserze poprawiamy kodem.
-  const bones = ['hips', 'spine', 'chest', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'].map((name) => root.getObjectByName(name));
-  const [hips, spine, chest, legL, legR, shinL, shinR, footL, footR] = bones;
+  const bones = ['hips', 'spine', 'chest', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR', 'head', 'armR', 'forearmR', 'handR', 'armL', 'forearmL', 'handL']
+    .map((name) => root.getObjectByName(name));
+  const [hips, spine, chest, legL, legR, shinL, shinR, footL, footR, head, armR, forearmR, handR, armL, forearmL, handL] = bones;
   const clean = bones.map((bone) => bone.quaternion.clone()), cleanHips = hips.position.clone();
   const turn = new THREE.Quaternion(), lean = new THREE.Euler();
   const approach = (value, target, step) => value + clamp(target - value, -step, step);
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
   let air = 0, landLeft = 0, wasAirborne = false;
+  // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
+  const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
+  held.castShadow = held.receiveShadow = true;
+  const arms = { hand: new THREE.Vector3(), shaft: new THREE.Vector3(0, 0, 1), axis: new THREE.Vector3(1, 0, 0), gap: 0.2, twist: 0, lean: 0 };
+  let moves = null;
+
+  function setArms(target, k) {
+    for (const key of ['hand', 'shaft', 'axis']) {
+      const [x, y, z] = target[key];
+      arms[key].lerp(point.set(x, y, z), k);
+    }
+    for (const key of ['gap', 'twist', 'lean']) arms[key] = lerp(arms[key], target[key], k);
+  }
+
+  function setWeapon(key) {
+    held.removeFromParent();
+    hidden.clear();
+    moves = WEAPON_MOVES[key] ?? null;
+    if (!moves) return;
+    held.geometry = weaponGeometry(key);
+    handR.add(held);
+    setArms(moves.hold, 1);
+    for (const mesh of originals.keys()) if (mesh.name === 'Sword' || (moves.twoHanded && mesh.name === 'Shield')) hidden.add(mesh);
+  }
+
+  function frameAt(frames, t) {
+    const next = Math.max(1, frames.findIndex((f) => f.t >= t)), a = frames[next - 1], b = frames[next], k = clamp((t - a.t) / (b.t - a.t), 0, 1);
+    const mix = (u, v) => (Array.isArray(u) ? u.map((n, i) => lerp(n, v[i], k)) : lerp(u, v, k));
+    return Object.fromEntries(['hand', 'shaft', 'axis', 'gap', 'twist', 'lean'].map((key) => [key, mix(a[key], b[key])]));
+  }
+
+  // Ustawia bark i łokieć tak, żeby dłoń trafiła w punkt `goal`. bend: w którą stronę wypada łokieć.
+  const point = new THREE.Vector3(), from = new THREE.Vector3(), toward = new THREE.Vector3(), elbow = new THREE.Vector3(), restDirection = new THREE.Vector3();
+  const parentTurn = new THREE.Quaternion(), wanted = new THREE.Quaternion(), basis = new THREE.Matrix4();
+  function aimBone(bone, tip, direction, weight) {
+    bone.parent.getWorldQuaternion(parentTurn).invert();
+    wanted.setFromUnitVectors(restDirection.copy(tip).normalize(), direction.applyQuaternion(parentTurn));
+    bone.quaternion.slerp(wanted, weight);
+    bone.updateMatrixWorld(true);
+  }
+  function reach(arm, forearm, hand, goal, bend, weight) {
+    const upperLength = forearm.position.length(), lowerLength = hand.position.length() + 0.04;
+    from.setFromMatrixPosition(arm.matrixWorld);
+    toward.subVectors(goal, from);
+    const distance = clamp(toward.length(), 0.05, upperLength + lowerLength - 0.005);
+    toward.normalize();
+    const cosine = clamp((upperLength ** 2 + distance ** 2 - lowerLength ** 2) / (2 * upperLength * distance), -1, 1);
+    elbow.copy(bend).addScaledVector(toward, -bend.dot(toward)).normalize().multiplyScalar(Math.sqrt(1 - cosine ** 2)).addScaledVector(toward, cosine);
+    aimBone(arm, forearm.position, elbow, weight);
+    from.setFromMatrixPosition(forearm.matrixWorld);
+    aimBone(forearm, hand.position, elbow.subVectors(goal, from).normalize(), weight);
+  }
+
+  const rootTurn = new THREE.Quaternion(), goal = new THREE.Vector3(), shaft = new THREE.Vector3(), edge = new THREE.Vector3(), across = new THREE.Vector3();
+  function poseWeapon(dt, swing, heavySwing) {
+    if (!moves) return;
+    const target = swing !== null ? frameAt(moves[heavySwing ? 'heavy' : 'light'], swing) : guard > 0 && moves.block ? moves.block : moves.hold;
+    // Cios jedzie dokładnie po torze, a przejścia między postawami są łagodne.
+    setArms(target, 1 - Math.exp(-dt / (swing !== null && swing > ANIMATION.attackClip.windup ? 0.012 : 0.05)));
+    const weight = moves.twoHanded ? 1 : strike;
+    if (weight === 0) return;
+    spine.quaternion.premultiply(turn.setFromAxisAngle(SIDE, arms.lean * weight));
+    chest.quaternion.premultiply(turn.setFromAxisAngle(UP, arms.twist * weight));
+    head.quaternion.premultiply(turn.setFromAxisAngle(UP, -arms.twist * weight * 0.8)); // wzrok zostaje na celu
+    root.updateMatrixWorld(true);
+    root.getWorldQuaternion(rootTurn);
+    const sway = moves.twoHanded ? 0.018 * Math.sin(phase * Math.PI * 4) * clamp(shownSpeed / PLAYER.walkSpeed, 0, 1) : 0;
+    goal.copy(arms.hand).applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
+    goal.y += sway;
+    shaft.copy(arms.shaft).normalize().applyQuaternion(rootTurn);
+    edge.copy(arms.axis).applyQuaternion(rootTurn).cross(shaft).normalize();
+    reach(armR, forearmR, handR, goal, point.set(-0.7, -0.6, -0.4).applyQuaternion(rootTurn), weight);
+    across.crossVectors(shaft, edge); // dłoń: +Z wzdłuż trzonka, -Y w stronę ostrza
+    basis.makeBasis(across, edge.negate(), shaft);
+    forearmR.getWorldQuaternion(parentTurn).invert();
+    handR.quaternion.slerp(wanted.setFromRotationMatrix(basis).premultiply(parentTurn), weight);
+    if (moves.twoHanded) reach(armL, forearmL, handL, goal.addScaledVector(shaft, -arms.gap), point.set(0.7, -0.6, -0.3).applyQuaternion(rootTurn), 1);
+  }
+
   const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land', siła 0-1)
 
   function setWeights(moving, running) {
     const still = 1 - moving, calm = 1 - strike, free = calm * (1 - guard);
-    upper.attack.setEffectiveWeight(strike);
-    upper.block.setEffectiveWeight(calm * guard);
-    upper.idle.setEffectiveWeight(free * still);
-    upper.walk.setEffectiveWeight(free * moving * (1 - running));
-    upper.run.setEffectiveWeight(free * moving * running);
+    // Klipy ciosu i bloku górą ciała są dla miecza i tarczy, inne bronie układają ramiona kodem.
+    const cut = moves ? 0 : strike, cover = moves?.twoHanded ? 0 : (1 - cut) * guard, rest = 1 - cut - cover;
+    upper.attack.setEffectiveWeight(cut);
+    upper.block.setEffectiveWeight(cover);
+    upper.idle.setEffectiveWeight(rest * still);
+    upper.walk.setEffectiveWeight(rest * moving * (1 - running));
+    upper.run.setEffectiveWeight(rest * moving * running);
     // Nogi w miejscu biorą postawę z ciosu lub bloku, a w ruchu zawsze idą albo biegną.
     lower.attack.setEffectiveWeight(still * strike);
     lower.block.setEffectiveWeight(still * calm * guard);
@@ -172,6 +259,7 @@ export function createViking(teamHex) {
     upperActions: upper,
     setColor,
     setName,
+    setWeapon,
     setHealth,
     fitName,
     // Odchylenie i błysk po trafieniu, przy bloku słabsze i w innym kolorze.
@@ -188,8 +276,8 @@ export function createViking(teamHex) {
       root.traverse((o) => o.skeleton?.dispose());
     },
     // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo),
-    // swing: chwila klipu Attack albo null. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
-    update(dt, { speed = 0, moveAngle = 0, swing = null, blocking = false, stunned = false, dead = false, airborne = false, isProtected = false } = {}) {
+    // swing: chwila klipu Attack albo null, heavy: czy to mocny cios. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
+    update(dt, { speed = 0, moveAngle = 0, swing = null, heavy = false, blocking = false, stunned = false, dead = false, airborne = false, isProtected = false } = {}) {
       time += dt;
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.blendTime, dt);
@@ -236,12 +324,15 @@ export function createViking(teamHex) {
       spine.quaternion.premultiply(turn.setFromEuler(lean));
       for (const material of materials.values()) material.emissive.copy(flash).multiplyScalar(hit * 0.8);
 
+      poseWeapon(dt, dead ? null : swing, heavy);
+
       fall = dead ? Math.min(1, fall + dt / ANIMATION.fallTime) : 0;
       root.rotation.x = -(Math.PI / 2) * fall * fall;
       root.position.y += ANIMATION.lieHeight * fall * fall;
       if (tag) tag.sprite.visible = !dead;
       const shown = !isProtected || Math.floor(time / ANIMATION.blinkTime) % 2 === 0;
-      for (const mesh of originals.keys()) mesh.visible = shown;
+      for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh);
+      held.visible = shown;
     },
   };
 }

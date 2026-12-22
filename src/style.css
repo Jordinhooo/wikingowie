@@ -116,6 +116,7 @@ button.primary:hover { background: #ecbb45; }
 #weapon-list button { display: grid; align-content: start; gap: 8px; padding: 16px 18px; text-align: left; font-weight: 400; }
 #weapon-list button:enabled:hover { border-color: var(--gold); }
 #weapon-list button:disabled { cursor: default; border-style: dashed; color: var(--muted); }
+#weapon-list [aria-pressed="true"] { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 #weapon-list strong { font-size: 20px; }
 #weapon-list em { font-style: normal; font-weight: 600; color: var(--gold); }
 #weapon-list dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; font-size: 15px; }

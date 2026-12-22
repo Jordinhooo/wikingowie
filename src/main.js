@@ -51,6 +51,7 @@ async function start() {
     else if (broken) sound.play('guardBreak', at);
     else sound.play(damage > attackOf(false).damage ? 'hurtHeavy' : 'hurtLight', at);
   }
+  const swingSound = (heavy, weapon) => (heavy || weapon === 'axe' ? 'swingHeavy' : 'swingLight');
   const placeOf = (id) => remotes.positions().find((p) => p.id === id);
 
   const remotes = createRemotes(scene, {
@@ -66,7 +67,7 @@ async function start() {
     onWindup: (heavy) => session?.net.sendEvent({ t: 'windup', heavy }),
     onStrike(heavy) {
       session?.net.sendEvent({ t: 'strike', heavy });
-      sound.play(heavy ? 'swingHeavy' : 'swingLight');
+      sound.play(swingSound(heavy, player.fighter.weapon));
     },
     onCancel: () => session?.net.sendEvent({ t: 'cancel' }),
     onHit: hitTargets,
@@ -86,6 +87,7 @@ async function start() {
     onResume: resume,
     onLeave: () => leave(),
     onVolume: sound.setVolume,
+    onWeapon: chooseWeapon,
     onCloseWeapons: closeWeapons,
   }, sound.settings);
 
@@ -97,7 +99,7 @@ async function start() {
 
   function enter({ name, color, room }) {
     if (session) return;
-    const current = { room, profile: { name, color }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map() };
+    const current = { room, profile: { name, color, weapon: player.fighter.weapon }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map() };
     // Spóźnione wiadomości z pokoju, z którego już wyszliśmy, są pomijane.
     const live = (handler) => (...args) => { if (session === current) handler(...args); };
     session = current;
@@ -177,20 +179,21 @@ async function start() {
   // Trafia każdego, kogo widzimy w zasięgu. Skutek liczy trafiony, bo tylko on zna swój blok i życie.
   function hitTargets(heavy, attack) {
     if (!session) return;
+    const { weapon } = player.fighter;
     for (const target of alive()) {
       const direction = aim(player.pos, player.view.yaw, target, attack.reach, attack.arc);
       if (!direction) continue;
-      session.hitsGiven.set(target.id, { at: performance.now(), heavy, bounced: false });
-      session.net.sendEvent({ t: 'hit', to: target.id, heavy, dx: direction.x, dz: direction.z });
+      session.hitsGiven.set(target.id, { at: performance.now(), bounced: false, heavy });
+      session.net.sendEvent({ t: 'hit', to: target.id, weapon, heavy, dx: direction.x, dz: direction.z });
     }
   }
 
-  function receiveHit(id, { heavy, dx, dz }) {
-    const attack = attackOf(heavy), attacker = remotes.latest(id), now = performance.now();
+  function receiveHit(id, { weapon, heavy, dx, dz }) {
+    const attack = attackOf(heavy, weapon), attacker = remotes.latest(id), now = performance.now();
     if (!attacker || Math.hypot(attacker.x - player.pos.x, attacker.z - player.pos.z) > attack.reach + NETWORK.hitSlack) return;
     if (now - (session.hitsTaken.get(id) ?? -Infinity) < (attack.windup + attack.duration) * 1000 * NETWORK.hitRate) return;
     session.hitsTaken.set(id, now);
-    const result = player.takeHit(heavy, dx, dz);
+    const result = player.takeHit(heavy, dx, dz, weapon);
     if (!result) return;
     session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken });
     soundHit(result, null);
@@ -215,7 +218,7 @@ async function start() {
     if (!event) return;
     const place = placeOf(id), at = place && { x: place.x, y: place.y, z: place.z };
     if (at) {
-      if (event.t === 'strike') sound.play(event.heavy ? 'swingHeavy' : 'swingLight', at);
+      if (event.t === 'strike') sound.play(swingSound(event.heavy, remotes.weaponOf(id)), at);
       if (event.t === 'hurt') soundHit({ ...event, damage: event.dmg }, at);
       if (event.t === 'death') sound.play('death', at);
     }
@@ -246,9 +249,19 @@ async function start() {
 
   const nearSmith = (extra = 0) => Boolean(session) && !player.fighter.dead && smith.distanceTo(player.pos) < SMITH.talkDistance + extra;
 
+  // Nową broń inni widzą od razu, a ci, którzy dołączą później, dostają ją w profilu.
+  function chooseWeapon(key) {
+    if (session && key !== player.fighter.weapon) {
+      player.setWeapon(key);
+      session.profile.weapon = key;
+      session.net.sendProfile(session.profile);
+    }
+    closeWeapons();
+  }
+
   function openWeapons() {
     player.setActive(false);
-    ui.openWeapons();
+    ui.openWeapons(player.fighter.weapon);
     if (document.pointerLockElement) document.exitPointerLock();
   }
 

@@ -1,6 +1,6 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
-import { POSE, PROTECTED, attackOf, swingClipTime } from './combat.js';
+import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
 import { JUMP, NETWORK, PLAYER, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
@@ -20,7 +20,7 @@ export function cleanName(value) {
 
 export function parseProfile(data) {
   const color = Number.isInteger(data?.color) && PLAYER_COLORS[data.color] ? data.color : 0;
-  return { name: cleanName(data?.name) || 'Wiking', color };
+  return { name: cleanName(data?.name) || 'Wiking', color, weapon: isWeapon(data?.weapon) ? data.weapon : 'sword' };
 }
 
 // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] albo null, gdy cokolwiek się nie zgadza.
@@ -49,8 +49,9 @@ export function createRemotes(scene, events) {
   const profileOf = (p) => p?.profile ?? parseProfile(null);
 
   function appear(p) {
-    const { name, color } = profileOf(p);
+    const { name, color, weapon } = profileOf(p);
     p.viking = createViking(PLAYER_COLORS[color].hex);
+    p.viking.setWeapon(weapon);
     p.viking.setName(name);
     p.viking.listeners.onMove = (kind, strength) => events.onMove(kind, p.viking.root.position, strength);
     scene.add(p.viking.root);
@@ -74,18 +75,18 @@ export function createRemotes(scene, events) {
   // na przykład gdy ktoś trzyma miecz w górze, zanim dołączymy do gry.
   function updateSwing(p, dt, now, pose) {
     if (p.swing) p.swing.time += dt;
-    if (p.swing?.phase === 'strike' && p.swing.time >= attackOf(p.swing.heavy).duration) p.swing = null;
+    if (p.swing?.phase === 'strike' && p.swing.time >= attackOf(p.swing.heavy, p.swing.weapon).duration) p.swing = null;
     if (pose === POSE.dead || pose === POSE.stunned) p.swing = null;
     if (now - p.swingChangedAt < NETWORK.poseGrace) return;
     const winding = pose === POSE.windupLight || pose === POSE.windupHeavy;
     if (!winding && p.swing?.phase === 'windup') p.swing = null;
-    if (winding && !p.swing) p.swing = { heavy: pose === POSE.windupHeavy, phase: 'windup', time: Infinity };
+    if (winding && !p.swing) p.swing = { weapon: profileOf(p).weapon, heavy: pose === POSE.windupHeavy, phase: 'windup', time: Infinity };
   }
 
   function setSwing(id, swing) {
     const p = players.get(id);
     if (!p?.viking) return;
-    p.swing = swing;
+    p.swing = swing && { weapon: profileOf(p).weapon, ...swing };
     p.swingChangedAt = performance.now();
   }
 
@@ -120,7 +121,7 @@ export function createRemotes(scene, events) {
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
       moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
-      swing: p.swing ? swingClipTime(p.swing) : null,
+      swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy),
       blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, airborne: lift > 0.02, isProtected: a.isProtected,
     });
     viking.setHealth(a.hp);
@@ -134,6 +135,8 @@ export function createRemotes(scene, events) {
       if (!p.viking) return;
       p.viking.setColor(PLAYER_COLORS[p.profile.color].hex);
       p.viking.setName(p.profile.name);
+      p.viking.setWeapon(p.profile.weapon);
+      p.swing = null;
       events.onChange();
     },
 
@@ -175,6 +178,7 @@ export function createRemotes(scene, events) {
     // Postacie tak, jak je teraz widać na ekranie.
     positions: () => visible().map(({ id, x, y, z, dead, swing }) => ({ id, x, y, z, dead, swing })),
     profiles: () => visible().map(profileOf),
+    weaponOf: (id) => profileOf(players.get(id)).weapon,
     nameOf: (id) => profileOf(players.get(id)).name,
     // Ostatni stan, jaki przyszedł, bez wygładzania.
     latest: (id) => players.get(id)?.states.at(-1) ?? null,

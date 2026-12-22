@@ -89,6 +89,8 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Walka (wartości startowe, trzymaj je w config.js)
 
+Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
+
 | | Lekki atak | Mocny atak |
 |---|---|---|
 | Obrażenia | 15 | 35 |
@@ -117,6 +119,21 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Cios trafia tylko przy różnicy wysokości stóp poniżej 1,5 m.
 - Śmierć: odrodzenie po 4 s na brzegu, najdalej od innych, 2 s nietykalności (postać miga). Życie wraca 5/s po 8 s bez obrażeń.
 
+## Bronie
+
+| Broń | Lekki: obrażenia / stamina / zamach | Mocny: obrażenia / stamina / zamach | Zasięg / kąt | Tarcza |
+|---|---|---|---|---|
+| Miecz | 15 / 15 / 0,25 s | 35 / 40 / 0,5 s | 2,0-2,4 m / 100-120° | tak |
+| Włócznia | 13 / 13 / 0,25 s | 30 / 35 / 0,5 s | 2,8 m / 40° | tak |
+| Duży topór | 25 / 25 / 0,45 s | 55 / 50 / 0,8 s | 2,3 m / 140° | nie |
+
+- Topór odrzuca trafionego o 1,1 m (lekki) i 2,2 m (mocny). Blok jego trzonkiem przepuszcza połowę obrażeń (`blockPass`).
+- Modele są w `weapons.js` i wiszą na kości `handR`, tak jak miecz. Miecz chowa się przy innej broni, tarcza przy toporze.
+- Ruchy włóczni i topora to tor prawej dłoni w `WEAPON_MOVES` na skali czasu klipu `Attack` (0,35 zamach, 0,47 trafienie, 0,85 koniec).
+  `viking.js` dopasowuje do niego barki i łokcie, a przy toporze także lewą dłoń na trzonku. Miecz używa klipów z modelu.
+- Broń wybiera się u Smiðra. Trafia do profilu gracza, więc widzą ją wszyscy, także ci, którzy dołączą później. Zmiana przerywa zamach.
+- Zdarzenie `hit` niesie nazwę broni. Obrażenia trafiony bierze z `WEAPONS`, nieznaną broń odrzuca.
+
 ## Dźwięki
 
 - Liczone w kodzie w `sound.js` (warstwy szumu i tonów), bez plików. Głośności i odległości są w `SOUND` w `config.js`.
@@ -132,7 +149,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Zdarzenia przez `sendEvent`:
   - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
     żeby inni widzieli to od razu;
-  - `{t:'hit', to, heavy, dx, dz}` wysyła atakujący w chwili trafienia, według tego co widzi u siebie;
+  - `{t:'hit', to, weapon, heavy, dx, dz}` wysyła atakujący w chwili trafienia, według tego co widzi u siebie;
   - `{t:'hurt', by, dmg, blocked, broken}` wysyła trafiony. To ON sprawdza blok, nietykalność i odejmuje życie.
     Przy `blocked: true` gracz `by` odrzuca sam siebie, ale tylko raz i tylko gdy naprawdę przed chwilą trafił tego gracza;
   - `{t:'death', by}` wysyła ginący, a gracz `by` dolicza sobie zabójstwo.
@@ -148,7 +165,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.

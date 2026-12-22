@@ -191,7 +191,7 @@ export function createPlayer(viking, camera, canvas, events) {
     viking.update(dt, {
       speed: Math.hypot(vel.x, vel.z),
       moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw),
-      swing: swing ? swingClipTime(swing) : null,
+      swing: swing ? swingClipTime(swing) : null, heavy: Boolean(swing?.heavy),
       blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, airborne: !grounded, isProtected: fighter.protected,
     });
   }
@@ -223,6 +223,11 @@ export function createPlayer(viking, camera, canvas, events) {
     get moved() { return moved; },
     get blockHeld() { return blockHeld; },
     set blockHeld(value) { blockHeld = value; },
+    setWeapon(key) {
+      cancelAttack();
+      fighter.setWeapon(key);
+      viking.setWeapon(key);
+    },
     // Nieaktywny gracz (otwarte menu) stoi, ale nadal jest na wyspie i można go trafić.
     setActive(value) {
       active = value;
@@ -239,8 +244,8 @@ export function createPlayer(viking, camera, canvas, events) {
       moved = false;
     },
     // Cios od gracza z kierunku (dx, dz). Zwraca skutek albo null.
-    takeHit(heavy, dx, dz) {
-      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw);
+    takeHit(heavy, dx, dz, by) {
+      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw, by);
       if (result) viking.showHit(result.blocked);
       if (winding && !fighter.winding) cancelAttack(); // ogłuszenie i śmierć opuszczają miecz
       return result;
@@ -261,7 +266,7 @@ export function createPlayer(viking, camera, canvas, events) {
       if (respawned) events.onRespawn();
       if (released) events.onStrike(released.heavy);
       updateMovement(dt);
-      if (hit) events.onHit(hit.heavy, attackOf(hit.heavy));
+      if (hit) events.onHit(hit.heavy, attackOf(hit.heavy, fighter.weapon));
       updateCamera(dt);
     },
   };

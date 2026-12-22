@@ -40,6 +40,49 @@ export const makeBow = () => assemble(4, [
   [rod(0.03, 0.16), LEATHER], [rod(0.004, 1.283, 0, 3).translate(-0.393, 0, 0), '#d9d2bd'],
 ]);
 
+export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe };
+
+// Ruchy broni jako tor prawej dłoni. Czas t jest na skali klipu Attack: 0,35 zamach, 0,47 trafienie, 0,85 koniec.
+// hand: dłoń względem klatki piersiowej (+Z przód, -X prawa strona), shaft: dokąd wskazuje grot albo ostrze,
+// axis: oś obrotu ciosu (ostrze topora zwraca się w stronę ruchu), gap: odstęp lewej dłoni na trzonku,
+// twist i lean: skręt i pochylenie tułowia
+const pose = (t, hand, shaft, { axis = [1, 0, 0], gap = 0.22, twist = 0, lean = 0 } = {}) => ({ t, hand, shaft, axis, gap, twist, lean });
+
+const AXE_HOLD = [[-0.08, 0.06, 0.34], [-0.3, 0.9, 0.3], { twist: -0.15 }], CHOP = [0.55, 0.8, 0.2];
+const SPEAR_REST = [[-0.3, -0.1, 0.12], [0, 0.35, 0.95], {}];
+
+export const WEAPON_MOVES = {
+  spear: {
+    twoHanded: false,
+    hold: pose(0, ...SPEAR_REST),
+    light: [
+      pose(0, ...SPEAR_REST), pose(0.35, [-0.36, 0.02, -0.1], [0.06, 0.05, 1], { twist: -0.5, lean: -0.04 }),
+      pose(0.47, [-0.17, 0.12, 0.52], [0.02, 0.02, 1], { twist: 0.45, lean: 0.14 }), pose(0.58, [-0.17, 0.12, 0.5], [0.02, 0.02, 1], { twist: 0.4, lean: 0.12 }),
+      pose(0.85, ...SPEAR_REST),
+    ],
+    heavy: [
+      pose(0, ...SPEAR_REST), pose(0.35, [-0.38, 0.12, -0.2], [0.1, -0.04, 1], { twist: -0.8, lean: -0.12 }),
+      pose(0.47, [-0.12, 0.12, 0.55], [0, 0, 1], { twist: 0.65, lean: 0.32 }), pose(0.62, [-0.12, 0.12, 0.53], [0, 0, 1], { twist: 0.6, lean: 0.28 }),
+      pose(0.85, ...SPEAR_REST),
+    ],
+  },
+  axe: {
+    twoHanded: true,
+    hold: pose(0, ...AXE_HOLD),
+    block: pose(0, [-0.25, 0.2, 0.36], [-1, 0.3, 0.05], { gap: 0.46 }),
+    light: [
+      pose(0, ...AXE_HOLD), pose(0.35, [-0.26, 0.36, 0.14], [-0.5, 0.5, -0.7], { axis: CHOP, twist: -0.65 }),
+      pose(0.47, [-0.02, 0.05, 0.42], [-0.1, 0.02, 1], { axis: CHOP, twist: 0.25, lean: 0.12 }), pose(0.6, [0.14, -0.1, 0.34], [0.85, -0.35, 0.4], { axis: CHOP, twist: 0.6, lean: 0.16 }),
+      pose(0.85, ...AXE_HOLD),
+    ],
+    heavy: [
+      pose(0, ...AXE_HOLD), pose(0.35, [-0.04, 0.5, 0.26], [0, 0.75, -0.66], { lean: -0.2 }),
+      pose(0.47, [-0.04, 0.02, 0.44], [0, -0.1, 1], { lean: 0.3 }), pose(0.62, [-0.04, -0.2, 0.38], [0, -0.55, 0.84], { lean: 0.42 }),
+      pose(0.85, ...AXE_HOLD),
+    ],
+  },
+};
+
 export const makeHammer = () => assemble(5, [
   [rod(0.018, 0.42, 0.13), WOOD], [box(0.09, 0.09, 0.2, 0, 0.34), DARK_IRON],
 ]);
