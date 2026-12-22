@@ -75,6 +75,28 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   check('cios trafia przez sieć', landed !== null && (await b.evaluate(() => Math.round(__game.player.fighter.health))) === 85,
     landed ? `atakujący widzi skutek po ${landed} ms, w tym 340 ms zamachu` : 'nie doszedł');
 
+  // Łuk: zmiana broni i strzał z 8 m, obie rzeczy przez prawdziwą sieć.
+  await a.evaluate(() => { __game.ui.openWeapons('sword'); document.querySelector('#weapon-list [data-weapon="bow"]').click(); });
+  await b.evaluate(() => { __game.player.fighter.health = 100; __game.player.placeAt(0, 8, Math.PI); });
+  await a.evaluate(() => { __game.player.fighter.stamina = 100; __game.player.placeAt(0, 0, 0); });
+  await a.waitForTimeout(900);
+  const bowSeen = await b.evaluate(() => __game.remotes.weaponOf(__game.remotes.positions()[0].id) === 'bow');
+  await a.evaluate(() => {
+    const { player } = __game, { pos, view } = player;
+    for (let i = 0; i < 10; i++) {
+      const px = pos.x - Math.cos(view.yaw) * 0.6, pz = pos.z + Math.sin(view.yaw) * 0.6;
+      view.yaw = Math.atan2(-px, 8 - pz);
+      view.pitch = Math.atan2(0.5, Math.hypot(px, 8 - pz));
+    }
+    player.pressAttack('test', false);
+  });
+  await a.waitForTimeout(1150);
+  await a.evaluate(() => __game.player.releaseAttack('test'));
+  const flew = await b.waitForFunction(() => __game.arrows.list.length > 0, null, { timeout: 3000, polling: 10 }).then(() => true, () => false);
+  await a.waitForTimeout(1200);
+  const left = await b.evaluate(() => Math.round(__game.player.fighter.health));
+  check('łuk i strzał przez sieć', bowSeen && flew && left === 75, `drugi gracz widzi łuk i strzałę, zostaje mu ${left} życia`);
+
   // Kilka razy pod rząd, bo błąd powrotów potrafi ujawnić się dopiero przy drugim lub trzecim.
   const returns = [];
   for (let i = 0; i < 4; i++) {

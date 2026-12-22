@@ -74,7 +74,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - „Stwórz grę” losuje kod z 5 znaków i pokazuje link `?room=KOD` z przyciskiem „Kopiuj link”. Link otwiera menu z wpisanym kodem.
 - Nazwę i kolor zapamiętaj w `localStorage` (w try/catch).
 - Dwie osoby mogą mieć ten sam kolor.
-- Nazwa i pasek życia wiszą nad każdą postacią i zawsze są zwrócone do kamery. Nazwy od innych graczy przycinaj do 16 znaków
+- Nazwa i pasek życia wiszą nad innymi graczami i zawsze są zwrócone do kamery. Własne życie i stamina są na dole ekranu. Nazwy od innych graczy przycinaj do 16 znaków
   i wstawiaj przez `textContent` albo canvas, nigdy przez `innerHTML`.
 
 ## Sterowanie
@@ -84,7 +84,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
-- Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników.
+- Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników. F przy Smiðrze: wybór broni.
 - Kamera stoi nad prawym ramieniem, a własna nazwa jest w grze ukryta, żeby nie zasłaniały przeciwnika.
 
 ## Walka (wartości startowe, trzymaj je w config.js)
@@ -169,14 +169,18 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Wysyłaj stan z `setInterval`, nie z `requestAnimationFrame`, bo w ukrytej karcie ten drugi staje.
 - Brak stanu przez `PEER_TIMEOUT_MS`: usuń postać. Gdy stan znów przyjdzie, przywróć ją z zapamiętanym profilem.
 - WebRTC i kryptografia wymagają `localhost` albo HTTPS. Adres `http://192.168...` nie zadziała.
-- Błędy z `onError` pokazuj po polsku: `room-full`, `relay-failed`, `peer-connect-failed` (temu graczowi potrzebny TURN).
+- Błędy z `onError` pokazuj po polsku: `room-full`, `relay-failed`, `peer-connect-failed`.
+- Gdy sieci graczy nie pozwalają połączyć się wprost, dane idą przez serwer TURN (konto ExpressTURN, dane w `net.js`).
+- Wyjście z pokoju wczytuje stronę od nowa: Trystero nadaje identyfikator raz na wczytanie, a powrót ze starym często się nie udaje.
+- Profil to `{ name, color, weapon }`. Po zmianie broni wyślij go przez `sendProfile`, a dołączający później dostają aktualny z `getProfile`.
+- Gracze ze starą i nową wersją gry mogą się nie zobaczyć, więc po publikacji wszyscy odświeżają stronę.
 
 ## Jak sprawdzać swoją pracę
 
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie, łuk), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.
 - Rób tylko etap, o który proszę. Na koniec napisz krótko, co mam sam kliknąć, żeby to sprawdzić, i zrób commit.
