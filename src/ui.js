@@ -256,9 +256,13 @@ export function createUI(actions, { volume, muted }) {
       }
     },
     // draw: napięcie łuku 0-1 albo null bez łuku. Kółko wokół kropki zaciska się aż do pełnego napięcia.
-    setCrosshair(visible, draw) {
-      const cross = $('#crosshair');
+    // reaches: cios bronią białą dosięgnie teraz przeciwnika. blocked: { x, y } na ekranie, gdy coś zatrzyma strzałę przed kropką.
+    setCrosshair(visible, { draw, reaches, blocked }) {
+      const cross = $('#crosshair'), mark = $('#blocked');
       cross.hidden = !visible;
+      cross.classList.toggle('reaches', reaches);
+      mark.hidden = !visible || !blocked;
+      if (blocked) mark.style.transform = `translate(${blocked.x.toFixed(1)}px, ${blocked.y.toFixed(1)}px)`;
       cross.classList.toggle('bow', draw !== null);
       if (draw === null) return;
       cross.style.setProperty('--ring', `${Math.round(44 - 26 * draw)}px`);

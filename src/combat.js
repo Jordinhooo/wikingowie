@@ -1,9 +1,12 @@
 // Zasady walki: zamach i cios, blok, stamina, ogłuszenie, śmierć i sprawdzanie zdarzeń z sieci.
 // Bez grafiki i bez three, dzięki czemu testy liczą te zasady wprost.
-import { ANIMATION, COMBAT, JUMP, PLAYER, ROLL, WEAPONS } from './config.js';
+import { ANIMATION, ARROW, COMBAT, JUMP, PLAYER, ROLL, WEAPONS } from './config.js';
 
 export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5, roll: 6 };
 export const PROTECTED = 8; // dodawane do pozy, gdy postać jest nietykalna
+
+// Kości, w których może tkwić strzała. W sieci lecą ich numery.
+export const BODY_PARTS = ['hips', 'spine', 'chest', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR', 'head', 'armR', 'forearmR', 'handR', 'armL', 'forearmL', 'handL'];
 
 export const attackOf = (heavy, weapon = 'sword') => WEAPONS[weapon].shot ?? WEAPONS[weapon][heavy ? 'heavy' : 'light'];
 export const isWeapon = (key) => typeof key === 'string' && Object.hasOwn(WEAPONS, key) && WEAPONS[key].ready;
@@ -230,6 +233,13 @@ const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const isFlag = (v) => typeof v === 'boolean';
 const isNumber = (v) => Number.isInteger(v) && v >= 0 && v < 1e9;
 
+// Miejsce strzały w ciele: [numer kości, punkt x y z i kierunek x y z względem tej kości].
+function parseSpot(spot) {
+  if (!Array.isArray(spot) || spot.length !== 7 || !spot.every((v) => Number.isFinite(v))) return null;
+  const [bone, x, y, z, dx, dy, dz] = spot;
+  return BODY_PARTS[bone] && Math.hypot(x, y, z) < 1.2 && Math.abs(Math.hypot(dx, dy, dz) - 1) < 0.05 ? spot : null;
+}
+
 // Zdarzenie z sieci albo null, gdy cokolwiek się nie zgadza.
 export function parseEvent(data) {
   if (data === null || typeof data !== 'object') return null;
@@ -245,13 +255,22 @@ export function parseEvent(data) {
   if (t === 'death') return isId(by) ? { t, by } : null;
   if (t === 'hurt') {
     const valid = isId(by) && Number.isFinite(dmg) && dmg >= 0 && dmg <= PLAYER.health && isFlag(blocked) && isFlag(broken);
-    return valid ? { t, by, dmg, blocked, broken } : null;
+    if (!valid) return null;
+    if (data.arrow === undefined) return { t, by, dmg, blocked, broken };
+    const spot = parseSpot(data.spot);
+    return isNumber(data.arrow) && spot ? { t, by, dmg, blocked, broken, arrow: data.arrow, spot } : null;
+  }
+  if (t === 'arrows') { // strzały tkwiące w nadawcy, dla kogoś, kto właśnie dołączył
+    const { list } = data;
+    const valid = Array.isArray(list) && list.length <= ARROW.bodyMax
+      && list.every((a) => typeof a?.key === 'string' && a.key.length <= 80 && parseSpot(a.spot) && a.age >= 0 && a.age <= ARROW.bodyTime);
+    return valid ? { t, list: list.map(({ key, spot, age }) => ({ key, spot, age })) } : null;
   }
   if (t === 'hit') {
     if (!isFlag(heavy) || !isWeapon(weapon) || !isId(to) || !Number.isFinite(dx) || !Number.isFinite(dz)) return null;
-    const length = Math.hypot(dx, dz), { arrow = null } = data;
-    if (weapon === 'bow' ? !isNumber(arrow) : arrow !== null) return null;
-    return length > 0.5 && length < 1.5 ? { t, to, weapon, arrow, heavy, dx: dx / length, dz: dz / length } : null;
+    const length = Math.hypot(dx, dz), { arrow = null } = data, spot = weapon === 'bow' ? parseSpot(data.spot) : null;
+    if (weapon === 'bow' ? !isNumber(arrow) || !spot : arrow !== null) return null;
+    return length > 0.5 && length < 1.5 ? { t, to, weapon, arrow, spot, heavy, dx: dx / length, dz: dz / length } : null;
   }
   return null;
 }

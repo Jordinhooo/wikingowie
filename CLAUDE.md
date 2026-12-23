@@ -93,7 +93,8 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
 - Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników. F przy Smiðrze: wybór broni.
-- Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta.
+- Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta. Cel to pierwszy punkt na promieniu z kamery przez kropkę (`aimPoint()` w `main.js`).
+  Ciosy też celują w ten punkt, a nie prosto przed postać. Kropka robi się czerwona, gdy cios bronią białą dosięgnie przeciwnika.
 - Kamera patrzy od -85° do +85°. Nie wchodzi pod ziemię ani w ściany, tylko przybliża się do postaci.
 - Kamera stoi nad prawym ramieniem, a własna nazwa jest w grze ukryta, żeby nie zasłaniały przeciwnika.
 
@@ -149,12 +150,18 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 ## Łuk
 
 - Przytrzymanie lewego napina, puszczenie strzela, prawy przerywa. Bez bloku i bez mocnego ataku. Strzał kosztuje 10 staminy, potem 0,5 s przerwy.
-- Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 25-45 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
-- Strzała rusza od klatki piersiowej i opada (`ARROW.gravity` 10 m/s²), ale kąt strzału to uwzględnia: trafia w miejsce pod kropką,
-  także mocno w górę i w dół. Gdy cel jest poza zasięgiem, leci najdalej, jak może.
+- Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 45-70 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
+- Tor jest płaski: `ARROW.gravity` 6 m/s², przy pełnym napięciu na 20 m strzała opada o 25 cm. Rusza z łuku w dłoni, a kąt strzału
+  uwzględnia opadanie, więc trafia dokładnie w miejsce pod kropką. Gdy coś zasłania łuk, ale nie kropkę, czerwony X pokazuje, gdzie strzała utknie.
   Wbija się w ziemię, ściany i widoczny kształt drzew (`arrowBlocked()` w `world.js`, węższy niż koła kolizji) i znika po 5 s.
 - Tor zależy tylko od startu, więc każdy liczy go u siebie. Trafienia w graczy sprawdza wyłącznie strzelający.
-- `{t:'shot', n, x, y, z, vx, vy, vz}` pokazuje strzałę innym. Trafienie to `hit` z `weapon: 'bow'` i numerem `arrow`. Trafiony uznaje je tylko
+- Postawa łucznika (`poseArcher()` w `viking.js`, liczby w `BOW_POSE` i `ANIMATION.bow`): łuk pionowo w lewej ręce, prawa dłoń przy policzku,
+  tułów pochyla się za celem. Kołczan jest na plecach tylko z łukiem.
+- Strzały zostają w ciele (`arrows.inBodies`): 60 s albo do śmierci, najwyżej 30 na gracza. Miejsce to `spot`: numer kości z `BODY_PARTS`, punkt
+  i kierunek względem tej kości. Liczy je strzelający (`findSpot()`), a trafiony potwierdza w `hurt`. Strzał zatrzymany tarczą nie zostaje.
+  Dołączający później dostaje listę w zdarzeniu `{t:'arrows', list}`.
+- Cudza strzała przy ciele gracza chwilę czeka (`ARROW.waitTime`) na wiadomość o trafieniu, żeby nikogo nie przelatywała.
+- `{t:'shot', n, x, y, z, vx, vy, vz}` pokazuje strzałę innym. Trafienie to `hit` z `weapon: 'bow'`, numerem `arrow` i `spot`. Trafiony uznaje je tylko
   wtedy, gdy widział ten strzał, raz na strzałę, a siłę bierze z jej prędkości.
 - Tarcza od przodu zatrzymuje strzałę zawsze (5 staminy, bez przełamania gardy), trzonek topora połowę obrażeń. Łucznika nic nie odrzuca.
 
@@ -169,8 +176,8 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 ## Sieć (każdy odpowiada za siebie, nie ma hosta)
 
 - Każdy gracz sam liczy swoją pozycję, życie, staminę, zabójstwa i śmierci. Wyjście dowolnej osoby nie przerywa gry.
-- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift])`, liczby zaokrąglone do 2 miejsc.
-  `lift` to wysokość stóp nad ziemią. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
+- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch])`, liczby zaokrąglone do 2 miejsc.
+  `lift` to wysokość stóp nad ziemią, `pitch` to patrzenie w górę (ujemne) i w dół. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
 - Zdarzenia przez `sendEvent`:
   - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
     żeby inni widzieli to od razu;

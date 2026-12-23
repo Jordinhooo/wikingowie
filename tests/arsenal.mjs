@@ -146,22 +146,23 @@ await runTest(5280, async ({ browser, url, check, watch }) => {
     player.placeAt(0, -7, 0);
     for (let i = 0; i < 7; i++) remotes.setProfile(`p${i}`, { name: `Gracz ${i + 2}`, color: i + 1, weapon: weapons[i % 4] });
     let n = 0, most = 0;
+    for (const id of ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6']) for (let i = 0; i < 30; i++) arrows.stick(id, `${id}:${i}`, [i % 3 === 0 ? 9 : 2, 0, 0.1, 0, Math.sin(i), 0, Math.cos(i)], true); // wszyscy jak jeże
     setInterval(() => {
       const t = performance.now() / 1000;
       n++;
       for (let i = 0; i < 7; i++) {
         const angle = t * 0.6 + (i / 7) * Math.PI * 2, x = Math.sin(angle) * 3.6, z = Math.cos(angle) * 3.6;
-        remotes.receive(`p${i}`, [x, z, angle, 0, 0, 0, 90, 100, 0, 0, 0]);
-        if ((n + i) % 7 === 0) handleEvent(`p${i}`, { t: 'shot', n, x, y: 2.3, z, vx: Math.sin(angle) * 30, vy: 6, vz: Math.cos(angle) * 30 });
+        remotes.receive(`p${i}`, [x, z, angle, 0, 0, 0, 90, 100, 0, 0, 0, 0.3]);
+        if ((n + i) % 7 === 0) handleEvent(`p${i}`, { t: 'shot', n, x, y: 2.3, z, vx: Math.sin(angle) * 48, vy: 6, vz: Math.cos(angle) * 48 });
         if ((n + i) % 7 === 3) handleEvent(`p${i}`, { t: 'windup', heavy: false });
       }
       most = Math.max(most, arrows.list.length);
     }, 50);
     setTimeout(() => {
       let frames = 0; const begin = performance.now();
-      const tick = () => (++frames < 200 ? requestAnimationFrame(tick) : done({ fps: frames / ((performance.now() - begin) / 1000), most }));
+      const tick = () => (++frames < 200 ? requestAnimationFrame(tick) : done({ fps: frames / ((performance.now() - begin) / 1000), most, players: remotes.positions().length }));
       requestAnimationFrame(tick);
     }, 5000);
   }));
-  check('płynność: 8 graczy, wszystkie bronie i strzały', load.fps > 55 && load.most > 80, `${load.fps.toFixed(0)} FPS przy ${load.most} strzałach`);
+  check('płynność: 8 graczy, wszystkie bronie i strzały', load.players === 7 && load.fps > 55 && load.most > 80, `${load.fps.toFixed(0)} FPS przy ${load.most} strzałach i 210 w ciałach`);
 });

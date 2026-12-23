@@ -117,22 +117,31 @@ export const WEAPONS = {
     name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: true, shield: false,
     // Zakresy: od najkrótszego do pełnego napięcia. duration: przerwa między strzałami. ranged: trafia strzała, nie ręka.
     shot: {
-      ranged: true, damage: [10, 25], speed: [25, 45], stamina: 10, windup: 0.3, fullDraw: 1, windupSpeed: 0.5, hitAt: 0.05, duration: 0.5,
+      ranged: true, damage: [10, 25], speed: [45, 70], stamina: 10, windup: 0.3, fullDraw: 1, windupSpeed: 0.5, hitAt: 0.05, duration: 0.5,
       push: 0.3, blockedDamage: 0, blockedStamina: 5,
     },
   },
 };
 
 export const ARROW = {
-  gravity: 10,
-  life: 5, // tyle sekund leci albo tkwi, potem znika
+  gravity: 6, // płaski tor: przy pełnym napięciu na 20 m opada o ok. 25 cm
+  life: 5, // tyle sekund leci albo tkwi w ziemi, potem znika
   step: 0.1, // najdłuższy odcinek lotu między sprawdzeniami
   size: 1.5, // w locie większa niż na cięciwie, żeby było ją widać
   bodyRadius: 0.42,
   bodyHeight: 1.9,
-  startHeight: 1.42, // wysokość łuku nad stopami
+  chestHeight: 1.4, // stąd sprawdzamy, czy między łucznikiem a jego łukiem nie ma ściany
   aimRange: 90, // tak daleko szukamy punktu pod celownikiem
-  max: 160,
+  max: 160, // w locie i wbitych w wyspę
+  // Strzały w ciele gracza
+  bodyTime: 60,
+  bodyMax: 30,
+  bodySize: 1.1,
+  bodyDepth: 0.12, // tyle grotu chowa się w ciele
+  confirmTime: 1, // tyle czekamy, aż trafiony potwierdzi, że strzały nie zatrzymała tarcza
+  waitTime: 0.35, // cudza strzała tyle czeka przy ciele na wiadomość o trafieniu, zanim poleci dalej
+  maxTurn: 60 * DEGREES, // cel tuż przy łuku: strzała nie skręca mocniej niż tyle od kierunku patrzenia
+  blockedAngle: 1.5 * DEGREES, // znak X, gdy strzała utknie o tyle obok kropki, patrząc z kamery
 };
 
 export const JUMP = {
@@ -261,6 +270,8 @@ export const ANIMATION = {
   fallTime: 0.6, // przewrócenie na plecy
   lieHeight: 0.2, // żeby leżące ciało nie zapadało się w ziemię
   blinkTime: 0.12,
+  // Łucznik. Udziały kąta patrzenia, o jakie pochylają się kolejno: pas, klatka i głowa; skręt bokiem do celu.
+  bow: { lean: [0.3, 0.32], head: 0.85, twist: [-0.5, -0.8], hipTurn: -0.6 },
   // Przewrót: zgięcie uda, łydki i tułowia w kłębku, wysokość środka ciała stojącego i zwiniętego
   roll: { thigh: -2.0, shin: 2.2, curl: 0.65, center: 0.8, low: 0.42,
     lift: [0, 0.06, 0.11, 0.48, 0.46, 0.1, -0.19, -0.26, -0.24, -0.05, 0] },

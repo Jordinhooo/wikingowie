@@ -1,7 +1,7 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
-import { JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
+import { CAMERA, JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
@@ -23,16 +23,16 @@ export function parseProfile(data) {
   return { name: cleanName(data?.name) || 'Wiking', color, weapon: isWeapon(data?.weapon) ? data.weapon : 'sword' };
 }
 
-// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] albo null, gdy cokolwiek się nie zgadza.
-// lift: wysokość stóp nad ziemią.
+// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] albo null, gdy cokolwiek się nie zgadza.
+// lift: wysokość stóp nad ziemią, pitch: patrzenie w górę (ujemne) i w dół.
 export function parseState(data) {
-  if (!Array.isArray(data) || data.length !== 11 || !data.every((v) => Number.isFinite(v))) return null;
-  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift] = data;
+  if (!Array.isArray(data) || data.length !== 12 || !data.every((v) => Number.isFinite(v))) return null;
+  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] = data;
   if (Math.hypot(x, z) > WORLD.wallRadius + 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
   if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.roll) return null;
-  if (lift < 0 || lift > NETWORK.maxHeight) return null;
+  if (lift < 0 || lift > NETWORK.maxHeight || pitch < CAMERA.minPitch - 0.01 || pitch > CAMERA.maxPitch + 0.01) return null;
   if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;
-  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift };
+  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift, pitch };
 }
 
 // events: { onAppear(profile), onDisappear(profile), onChange(), onMove(kind, position, strength), onRespawn(position) }
@@ -102,7 +102,7 @@ export function createRemotes(scene, events) {
     const t = now - NETWORK.delay, { states, viking } = p;
     while (states.length > 1 && states[1].t <= t) states.shift();
     const [a, b] = states;
-    let { x, z, yaw, vx, vz, lift } = a;
+    let { x, z, yaw, vx, vz, lift, pitch } = a;
     if (b) {
       const k = clamp((t - a.t) / (b.t - a.t), 0, 1);
       x = lerp(a.x, b.x, k);
@@ -111,6 +111,7 @@ export function createRemotes(scene, events) {
       vx = lerp(a.vx, b.vx, k);
       vz = lerp(a.vz, b.vz, k);
       lift = lerp(a.lift, b.lift, k);
+      pitch = lerp(a.pitch, b.pitch, k);
     } else {
       // Spóźniona paczka: krótko przedłużamy ruch, potem postać staje.
       const late = Math.max(0, t - a.t), ahead = Math.min(late, NETWORK.maxGuess) / 1000;
@@ -130,7 +131,7 @@ export function createRemotes(scene, events) {
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
       moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
-      swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy),
+      swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy), pitch,
       blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, roll: p.roll && p.roll.time / ROLL.duration, airborne, isProtected: a.isProtected,
     });
     viking.setHealth(a.hp);
@@ -187,6 +188,7 @@ export function createRemotes(scene, events) {
     // Postacie tak, jak je teraz widać na ekranie.
     positions: () => visible().map(({ id, x, y, z, dead, swing, roll }) => ({ id, x, y, z, dead, swing, roll })),
     profiles: () => visible().map(profileOf),
+    vikingOf: (id) => players.get(id)?.viking ?? null,
     weaponOf: (id) => profileOf(players.get(id)).weapon,
     nameOf: (id) => profileOf(players.get(id)).name,
     // Ostatni stan, jaki przyszedł, bez wygładzania.

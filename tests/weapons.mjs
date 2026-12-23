@@ -155,7 +155,7 @@ await runTest(5260, async ({ browser, url, check, watch }) => {
       n++;
       for (let i = 0; i < 7; i++) {
         const angle = t * 0.7 + (i / 7) * Math.PI * 2, r = 3.4;
-        remotes.receive(`p${i}`, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.7, -Math.sin(angle) * r * 0.7, i === 6 ? 1 : 0, 80, 100, 0, 0, 0]);
+        remotes.receive(`p${i}`, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.7, -Math.sin(angle) * r * 0.7, i === 6 ? 1 : 0, 80, 100, 0, 0, 0, 0]);
         if ((n + i * 5) % 36 === 0) handleEvent(`p${i}`, { t: 'windup', heavy: i % 2 === 0 });
         if ((n + i * 5) % 36 === 18) handleEvent(`p${i}`, { t: 'strike', heavy: i % 2 === 0 });
       }

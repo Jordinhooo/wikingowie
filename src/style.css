@@ -96,6 +96,10 @@ button.primary:hover { background: #ecbb45; }
 #stamina b { font-size: 12px; line-height: 18px; }
 
 #crosshair { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8); pointer-events: none; }
+#crosshair.reaches { background: #ff4a2e; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8), 0 0 0 3px #ff4a2e; }
+#blocked { position: fixed; left: 0; top: 0; }
+#blocked::before, #blocked::after { content: ""; position: absolute; left: -8px; top: -1.5px; width: 16px; height: 3px; background: #ff4a2e; box-shadow: 0 0 0 1px rgb(20 26 32 / 0.8); rotate: 45deg; }
+#blocked::after { rotate: -45deg; box-shadow: none; }
 #crosshair.bow::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: var(--ring); height: var(--ring); transform: translate(-50%, -50%);
   border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(20 26 32 / 0.6), inset 0 0 0 1px rgb(20 26 32 / 0.6);

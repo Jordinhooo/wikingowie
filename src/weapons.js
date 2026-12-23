@@ -49,6 +49,16 @@ export const makeArrow = () => assemble(6, [
   [box(0.004, 0.075, 0.13, 0, 0, -0.64), '#e4e0d4'], [box(0.075, 0.004, 0.13, 0, 0, -0.64), '#b3382e'],
 ]);
 
+// Kołczan stoi pionowo, środek dna w zerze, przód (do pleców) w +Z.
+export const makeQuiver = () => assemble(7, [
+  [new THREE.CylinderGeometry(0.085, 0.065, 0.46, 7).translate(0, 0.23, 0), '#6d4427'],
+  [new THREE.CylinderGeometry(0.092, 0.092, 0.05, 7).translate(0, 0.44, 0), GOLD], [new THREE.CylinderGeometry(0.076, 0.072, 0.04, 7).translate(0, 0.1, 0), LEATHER],
+  ...[[-0.035, 0.02, 0.6], [0.03, 0.035, 0.63], [0.04, -0.03, 0.58], [-0.02, -0.04, 0.62], [0, 0, 0.66]].flatMap(([x, z, top], i) => [
+    [rod(0.009, 0.3, top - 0.17, 4).translate(x, 0, z), '#b08a55'],
+    [box(0.004, 0.12, 0.06, x, top - 0.07, z), '#e4e0d4'], [box(0.06, 0.12, 0.004, x, top - 0.07, z), i % 2 ? '#e4e0d4' : '#b3382e'],
+  ]),
+]);
+
 export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe, bow: () => makeBow(false) };
 
 // Ruchy broni jako tor prawej dłoni. Czas t jest na skali klipu Attack: 0,35 zamach, 0,47 trafienie, 0,85 koniec.
@@ -60,19 +70,18 @@ const pose = (t, hand, shaft, { axis = [1, 0, 0], gap = 0.22, twist = 0, lean = 
 const AXE_HOLD = [[-0.08, 0.06, 0.34], [-0.3, 0.9, 0.3], { twist: -0.15 }], CHOP = [0.55, 0.8, 0.2];
 const SPEAR_REST = [[-0.3, -0.1, 0.12], [0, 0.35, 0.95], {}];
 
-// Łucznik: hand to lewa dłoń z łukiem, gap to odległość prawej dłoni za nią, czyli napięcie cięciwy.
-const DRAWN = { twist: -0.95 };
-const BOW_AIM = [[0, 0.2, 0.6], [0, 1, 0]];
+// Łucznik liczy ręce od policzka i celu, a nie z toru dłoni.
+// cheek: policzek względem kości głowy. carry i up: niesiony łuk względem klatki piersiowej i jego górny koniec.
+// letGo: dokąd cofa się prawa dłoń po puszczeniu cięciwy. quiver: miejsce i pochylenie kołczanu na klatce piersiowej.
+export const BOW_POSE = {
+  cheek: [-0.13, 0.1, 0.12], carry: [0.36, -0.16, 0.24], up: [0.05, 1, 0.22], letGo: [-0.1, 0, -0.2],
+  quiver: { at: [0.1, -0.2, -0.27], turn: [0.12, 0, 0.42] },
+};
 
 export const WEAPON_MOVES = {
   bow: {
     bow: true,
     twoHanded: true,
-    hold: pose(0, ...BOW_AIM, { ...DRAWN, gap: 0.39 }),
-    light: [
-      pose(0, ...BOW_AIM, { ...DRAWN, gap: 0.39 }), pose(0.35, ...BOW_AIM, { ...DRAWN, gap: 0.74 }),
-      pose(0.5, ...BOW_AIM, { ...DRAWN, gap: 0.8 }), pose(0.85, [0.05, 0.12, 0.52], [0, 1, 0.1], { twist: -0.6, gap: 0.5 }),
-    ],
   },
   spear: {
     twoHanded: false,

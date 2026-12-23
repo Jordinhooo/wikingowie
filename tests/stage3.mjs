@@ -260,7 +260,8 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
     ['klawisz E', () => a.keyboard.down('KeyE'), () => a.keyboard.up('KeyE')],
   ]) {
     await reset();
-    const from = (await look(b)).z; // wracająca na start Anna może Bruna trochę przesunąć
+    await reset(); // za pierwszym razem wracająca na start Anna może Bruna trochę przesunąć
+    const from = (await look(b)).z;
     await down();
     await a.waitForTimeout(900);
     const waiting = (await look(b)).health;
@@ -550,7 +551,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
       for (let i = 0; i < 7; i++) {
         const angle = t * 0.9 + (i / 7) * Math.PI * 2, r = 3.4, id = `p${i}`, jump = (t + i * 0.4) % 2;
         const lift = i % 2 && jump < 0.69 ? 6.93 * jump - 10 * jump * jump : 0;
-        remotes.receive(id, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.9, -Math.sin(angle) * r * 0.9, i === 6 ? 1 : 0, 20 + ((n + i * 13) % 80), 100, i, 1, Math.max(0, lift)]);
+        remotes.receive(id, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.9, -Math.sin(angle) * r * 0.9, i === 6 ? 1 : 0, 20 + ((n + i * 13) % 80), 100, i, 1, Math.max(0, lift), 0]);
         if ((n + i * 4) % 24 === 0) handleEvent(id, { t: 'windup', heavy: i % 2 === 0 });
         if ((n + i * 4) % 24 === 8) handleEvent(id, { t: 'strike', heavy: i % 2 === 0 });
         if ((n + i * 5) % 23 === 0) handleEvent(id, { t: 'hurt', by: 'x', dmg: 15, blocked: i % 3 === 0, broken: false });
@@ -559,10 +560,10 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
     setTimeout(() => {
       let frames = 0; const begin = performance.now();
       const tick = () => (++frames < 200 ? requestAnimationFrame(tick)
-        : done({ fps: frames / ((performance.now() - begin) / 1000), calls: renderer.info.render.calls }));
+        : done({ players: remotes.positions().length, fps: frames / ((performance.now() - begin) / 1000), calls: renderer.info.render.calls }));
       requestAnimationFrame(tick);
     }, 1500);
   }));
   await busy.screenshot({ path: `${shots}walka-osmiu.png` });
-  check('płynność przy 8 walczących', speed.fps > 55, `${speed.fps.toFixed(0)} FPS, ${speed.calls} wywołań`);
+  check('płynność przy 8 walczących', speed.players === 7 && speed.fps > 55, `${speed.fps.toFixed(0)} FPS, ${speed.calls} wywołań`);
 });

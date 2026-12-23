@@ -240,7 +240,7 @@ export function createPlayer(viking, camera, canvas, events) {
     viking.update(dt, {
       speed: Math.hypot(vel.x, vel.z),
       moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw),
-      swing: swing ? swingClipTime(swing) : null, heavy: Boolean(swing?.heavy),
+      swing: swing ? swingClipTime(swing) : null, heavy: Boolean(swing?.heavy), pitch: view.pitch,
       blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, roll: rolling ? fighter.roll : null, airborne: !grounded, isProtected: fighter.protected,
     });
   }
@@ -309,11 +309,11 @@ export function createPlayer(viking, camera, canvas, events) {
       cancelAttack();
       fighter.bounceOff(heavy, dx, dz);
     },
-    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift]
+    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch]
     snapshot: () => [
       ...[pos.x, pos.z, wrapAngle(fighter.dead ? bodyYaw : view.yaw), vel.x, vel.z].map(round2),
       fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths,
-      round2(Math.max(0, pos.y - heightAt(pos.x, pos.z))),
+      round2(Math.max(0, pos.y - heightAt(pos.x, pos.z))), round2(view.pitch),
     ],
     update(dt) {
       const { released, hit, respawned } = fighter.update(dt, { block: blockHeld, holding: heldBy !== null, grounded });

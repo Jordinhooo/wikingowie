@@ -1,6 +1,6 @@
 // Start gry, główna pętla, wejście do pokoju i wyjście z niego oraz wymiana ciosów z innymi graczami.
 import * as THREE from 'three';
-import { createArrows } from './arrows.js';
+import { advanceArrow, createArrows, touchesBody } from './arrows.js';
 import { aim, attackOf, byPower, drawPower, parseEvent } from './combat.js';
 import { ARROW, CAMERA, LIGHT, MENU_VIEW, NETWORK, SMITH, SPAWN, WEAPONS } from './config.js';
 import { createKeyGuard } from './keyguard.js';
@@ -66,6 +66,7 @@ async function start() {
     onDisappear: ({ name }) => ui.toast(`${name} znika z wyspy`),
     onChange: () => showPlayers(),
   });
+  const myId = () => session?.selfId ?? 'ja'; // identyfikator przychodzi chwilę po wejściu
   const alive = () => remotes.positions().filter((p) => !p.dead);
   const player = createPlayer(viking, camera, canvas, {
     getOthers: alive,
@@ -84,7 +85,8 @@ async function start() {
     },
   });
   const arrows = createArrows(scene, {
-    getTargets: alive,
+    getBodies: () => (player.fighter.dead ? alive() : [...alive(), { id: myId(), x: player.pos.x, y: player.pos.y, z: player.pos.z }]),
+    vikingOf: (id) => (id === myId() ? viking : remotes.vikingOf(id)),
     onHit: arrowHit,
     onStick: ({ x, y, z }) => sound.play('arrowStick', { x, y, z }),
   });
@@ -117,11 +119,18 @@ async function start() {
     try {
       current.net = connect(room, {
         getProfile: () => current.profile,
-        onJoin: () => {},
+        // Kto dołącza, dowiaduje się, jakie strzały w nas tkwią.
+        onJoin: live(() => {
+          const stuck = arrows.bodyList(myId());
+          if (stuck.length) current.net.sendEvent({ t: 'arrows', list: stuck });
+        }),
         onProfile: live(remotes.setProfile),
         onState: live((id, data) => remotes.receive(id, data)),
         onEvent: live(handleEvent),
-        onLeave: live(remotes.leave),
+        onLeave: live((id) => {
+          remotes.leave(id);
+          arrows.clearBody(id);
+        }),
         onError: live(showNetworkError),
       });
     } catch (error) {
@@ -191,24 +200,30 @@ async function start() {
   function hitTargets(heavy, attack) {
     if (!session) return;
     const { weapon } = player.fighter;
-    for (const target of alive()) {
-      const direction = aim(player.pos, player.view.yaw, target, attack.reach, attack.arc);
-      if (!direction) continue;
+    for (const { target, direction } of inReach(attack)) {
       session.hitsGiven.set(target.id, { at: performance.now(), bounced: false, heavy });
       session.net.sendEvent({ t: 'hit', to: target.id, weapon, heavy, dx: direction.x, dz: direction.z });
     }
   }
 
-  // Punkt pod celownikiem: pierwsza przeszkoda, gracz albo miejsce daleko przed nami.
-  function aimPoint() {
+  // Punkt pod kropką: promień z kamery trafia w pierwszą przeszkodę albo gracza (solid), a gdy ich nie ma, kończy się `range` metrów przed nami.
+  function aimPoint(range) {
     const look = camera.getWorldDirection(new THREE.Vector3()), point = new THREE.Vector3(), targets = alive();
     const start = player.cameraDistance + 0.1; // pomija to, co jest między kamerą a nami
-    for (let d = start; d < ARROW.aimRange; d += 0.2) {
+    for (let d = start; d < start + range; d += 0.2) {
       const { x, y, z } = point.copy(camera.position).addScaledVector(look, d);
-      if (world.arrowBlocked(x, y, z)) break;
-      if (targets.some((t) => Math.hypot(t.x - x, t.z - z) < ARROW.bodyRadius && y > t.y && y < t.y + ARROW.bodyHeight)) break;
+      if (world.arrowBlocked(x, y, z) || targets.some((t) => touchesBody(point, t))) return { point, solid: true };
     }
-    return point;
+    return { point, solid: false };
+  }
+
+  // Kogo dosięgnie teraz cios. Celujemy w punkt pod kropką, bo kamera stoi z boku i środek ekranu to nie to samo, co przód postaci.
+  function inReach(attack) {
+    const { pos, view } = player, targets = alive().filter((t) => Math.hypot(t.x - pos.x, t.z - pos.z) <= attack.reach);
+    if (!targets.length) return [];
+    const { x, z } = aimPoint(attack.reach).point, dx = x - pos.x, dz = z - pos.z;
+    const yaw = Math.hypot(dx, dz) > 0.5 && dx * Math.sin(view.yaw) + dz * Math.cos(view.yaw) > 0 ? Math.atan2(dx, dz) : view.yaw; // przy patrzeniu pod nogi punkt nic nie mówi o kierunku
+    return targets.map((target) => ({ target, direction: aim(pos, yaw, target, attack.reach, attack.arc) })).filter((t) => t.direction);
   }
 
   // Kierunek strzału, przy którym opadająca strzała przejdzie przez cel. Gdy cel jest za daleko dla tej prędkości,
@@ -221,21 +236,47 @@ async function start() {
     return to.set((to.x / flat) * Math.cos(angle), Math.sin(angle), (to.z / flat) * Math.cos(angle));
   }
 
-  // Strzała rusza od klatki piersiowej i leci łukiem do punktu pod celownikiem.
+  // Strzała rusza z łuku i leci płaskim łukiem do punktu pod kropką.
+  function launch(power) {
+    const { x, y, z } = player.pos, chest = new THREE.Vector3(x, y + ARROW.chestHeight, z), from = viking.bowPosition(new THREE.Vector3());
+    const way = from.clone().sub(chest), length = way.length(), look = camera.getWorldDirection(new THREE.Vector3());
+    // Łuk mógł wejść w ścianę albo w pień: strzała rusza wtedy sprzed przeszkody.
+    let free = 0;
+    while (free < length && !world.arrowBlocked(...chest.clone().addScaledVector(way, Math.min(length, free + 0.05) / length))) free += 0.05;
+    from.copy(chest).addScaledVector(way, Math.min(length, free) / length);
+    const speed = byPower(WEAPONS.bow.shot.speed, power), { point: target, solid } = aimPoint(ARROW.aimRange), to = target.clone().sub(from);
+    // Cel tuż obok łuku albo za nim: strzała leci po prostu tam, gdzie patrzymy.
+    const near = to.angleTo(look) > ARROW.maxTurn, direction = near ? look : aimedDirection(to, speed);
+    return { from, direction, speed, target, solid };
+  }
+
+  // Gdzie naprawdę zatrzyma się strzała, jeśli coś zasłania łuk, choć nie zasłania kropki. Zwykle null.
+  function blockedAt(power) {
+    const { from, direction, speed, target, solid } = launch(power), vel = direction.multiplyScalar(speed), targets = alive(), distance = from.distanceTo(target), time = 1 / 60;
+    const pos = from.clone();
+    for (let t = 0; t < ARROW.life && (solid || pos.distanceTo(from) < distance); t += time) {
+      if (!advanceArrow(pos, vel, time, targets)) continue;
+      if (pos.clone().sub(camera.position).angleTo(camera.getWorldDirection(new THREE.Vector3())) < ARROW.blockedAngle) return null;
+      const { x, y, z } = pos.project(camera);
+      return z < 1 ? { x: ((x + 1) / 2) * innerWidth, y: ((1 - y) / 2) * innerHeight } : null;
+    }
+    return null;
+  }
+
   function shoot(power) {
     if (!session) return;
-    const { x, y, z } = player.pos, from = new THREE.Vector3(x, y + ARROW.startHeight, z);
-    const speed = byPower(WEAPONS.bow.shot.speed, power), direction = aimedDirection(aimPoint().sub(from), speed), round = (v) => Math.round(v * 1000) / 1000, n = ++session.arrowCount;
+    const { from, direction, speed } = launch(power), round = (v) => Math.round(v * 1000) / 1000, n = ++session.arrowCount;
     const shot = { n, x: round(from.x), y: round(from.y), z: round(from.z), vx: round(direction.x * speed), vy: round(direction.y * speed), vz: round(direction.z * speed) };
-    arrows.spawn({ ...shot, key: `ja:${n}`, number: n, mine: true });
+    arrows.spawn({ ...shot, key: `${myId()}:${n}`, owner: myId(), number: n, mine: true });
     session.net.sendEvent({ t: 'shot', ...shot });
   }
 
   // Nasza strzała kogoś dosięgła. Obrażenia i blok policzy trafiony.
-  function arrowHit(target, { number, vel }) {
-    const flat = Math.hypot(vel.x, vel.z) || 1;
+  function arrowHit(target, { key, number, pos, vel }) {
+    const flat = Math.hypot(vel.x, vel.z) || 1, spot = remotes.vikingOf(target.id).findSpot(pos, vel);
+    arrows.stick(target.id, key, spot, false);
     session?.hitsGiven.set(target.id, { at: performance.now(), heavy: false, bounced: true }); // blok strzały nie odrzuca łucznika
-    session?.net.sendEvent({ t: 'hit', to: target.id, weapon: 'bow', arrow: number, heavy: false, dx: vel.x / flat, dz: vel.z / flat });
+    session?.net.sendEvent({ t: 'hit', to: target.id, weapon: 'bow', arrow: number, spot, heavy: false, ...(flat > 0.1 ? { dx: vel.x / flat, dz: vel.z / flat } : { dx: 0, dz: 1 }) });
   }
 
   function receiveShot(id, { n, power, ...shot }) {
@@ -243,15 +284,17 @@ async function start() {
     if (!archer || session.shots.has(key) || Math.hypot(archer.x - shot.x, archer.z - shot.z) > NETWORK.hitSlack) return;
     for (const [old, { at }] of session.shots) if (now - at > 2000 * ARROW.life) session.shots.delete(old);
     session.shots.set(key, { at: now, power, used: false });
-    arrows.spawn({ ...shot, key });
+    arrows.spawn({ ...shot, key, owner: id });
   }
 
   // Jedna strzała rani raz, a jej siłę znamy z wystrzału, nie z wiadomości o trafieniu.
-  function receiveArrow(id, { arrow, dx, dz }) {
+  function receiveArrow(id, { arrow, spot, dx, dz }) {
     const shot = session.shots.get(`${id}:${arrow}`);
     if (!shot || shot.used) return;
     shot.used = true;
-    applyHit(id, player.takeHit(false, dx, dz, 'bow', shot.power));
+    const result = player.takeHit(false, dx, dz, 'bow', shot.power);
+    if (result?.damage) arrows.stick(myId(), `${id}:${arrow}`, spot, true);
+    applyHit(id, result, { arrow, spot });
   }
 
   function receiveHit(id, { weapon, heavy, dx, dz }) {
@@ -262,12 +305,13 @@ async function start() {
     applyHit(id, player.takeHit(heavy, dx, dz, weapon));
   }
 
-  function applyHit(id, result) {
+  function applyHit(id, result, shot = {}) {
     if (!result) return;
-    session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken });
+    session.net.sendEvent({ t: 'hurt', by: id, dmg: result.damage, blocked: result.blocked, broken: result.broken, ...shot });
     soundHit(result, null);
     if (!result.killed) return;
     sound.play('death');
+    arrows.clearBody(myId());
     session.killer = remotes.nameOf(id);
     session.net.sendEvent({ t: 'death', by: id });
     ui.toast(`${session.killer} zabija: ${session.profile.name}`);
@@ -296,14 +340,21 @@ async function start() {
     if (event.t === 'cancel') remotes.showCancel(id);
     if (event.t === 'hurt') {
       remotes.showHit(id, event.blocked);
+      if (event.spot && event.dmg > 0) arrows.stick(id, `${event.by}:${event.arrow}`, event.spot, true);
+      else if (event.spot) arrows.unstick(`${event.by}:${event.arrow}`); // zatrzymała ją tarcza
       if (event.blocked && event.by === session.selfId) bounceOff(id);
     }
     if (event.t === 'shot') receiveShot(id, event);
     if (event.t === 'hit') {
-      if (event.weapon === 'bow') arrows.remove(`${id}:${event.arrow}`);
+      if (event.weapon === 'bow') {
+        arrows.remove(`${id}:${event.arrow}`);
+        if (event.to !== session.selfId) arrows.stick(event.to, `${id}:${event.arrow}`, event.spot, false);
+      }
       if (event.to === session.selfId) (event.weapon === 'bow' ? receiveArrow : receiveHit)(id, event);
     }
+    if (event.t === 'arrows') for (const { key, spot, age } of event.list) arrows.stick(id, key, spot, true, age);
     if (event.t === 'death') {
+      arrows.clearBody(id);
       const mine = event.by === session.selfId;
       if (mine && performance.now() - (session.hitsGiven.get(id)?.at ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
       ui.toast(`${mine ? session.profile.name : remotes.nameOf(event.by)} zabija: ${remotes.nameOf(id)}`);
@@ -314,8 +365,12 @@ async function start() {
     const { fighter } = player;
     ui.setVitals(session ? fighter : null);
     const { swing } = fighter, draw = swing?.phase === 'windup' ? drawPower(swing.time) : 0;
-    const playing = Boolean(session) && !ui.menuOpen && !ui.weaponsOpen;
-    ui.setCrosshair(playing, fighter.weapon === 'bow' && !fighter.dead ? draw : null);
+    const playing = Boolean(session) && !ui.menuOpen && !ui.weaponsOpen, bow = fighter.weapon === 'bow', fighting = playing && !fighter.dead;
+    ui.setCrosshair(playing, {
+      draw: bow && !fighter.dead ? draw : null,
+      reaches: fighting && !bow && inReach(attackOf(Boolean(swing?.heavy), fighter.weapon)).length > 0,
+      blocked: fighting && bow && swing?.phase === 'windup' ? blockedAt(draw) : null,
+    });
     ui.setWalking(playing && player.walking);
     ui.setDeath(session && fighter.dead ? { killer: session.killer, seconds: Math.ceil(fighter.deadLeft) } : null);
     ui.setScores(session && scoresHeld && !ui.menuOpen
