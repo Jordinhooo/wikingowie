@@ -285,7 +285,7 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     __game.paused = false;
     return out;
   });
-  check('X pokazuje przeszkodę przed łukiem, bez X strzała trafia w kropkę', blocked.seen > 5 && blocked.open > 5 && blocked.wrong === 0, `${blocked.seen} razy X, ${blocked.open} razy wolna droga, pomyłek ${blocked.wrong}, najdłuższa klatka ${blocked.cost.toFixed(1)} ms`);
+  check('X pokazuje przeszkodę przed łukiem, bez X strzała trafia w kropkę', blocked.seen > 5 && blocked.open > 5 && blocked.wrong === 0, `${blocked.seen} razy X, ${blocked.open} razy wolna droga, pomyłek ${blocked.wrong}, najdłuższa klatka ${blocked.cost.toFixed(1)} ms ${blocked.list.join('; ')}`);
 
   // ---------- przeszkody ----------
   const tree = await a.evaluate(() => {

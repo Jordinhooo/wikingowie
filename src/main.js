@@ -411,10 +411,14 @@ async function start() {
 
   // ---------- menu i mysz ----------
 
-  function resume() {
+  function enterPlay() {
     ui.hideMenu();
     frameMenu();
     player.setActive(true);
+  }
+
+  function resume() {
+    enterPlay();
     grabInput();
   }
 
@@ -425,7 +429,17 @@ async function start() {
   }
   canvas.addEventListener('click', () => { if (session && !ui.menuOpen && !ui.weaponsOpen) grabInput(); });
   // Esc w pełnym ekranie zabiera przeglądarka, więc okno z bronią zamyka się razem z nim.
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) closeWeapons(); });
+  // Każde inne wyjście z pełnego ekranu otwiera menu z przyciskiem powrotu, bo bez blokady Ctrl+W zamyka kartę.
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) return;
+    if (ui.weaponsOpen) {
+      ui.closeWeapons();
+      enterPlay();
+      // Bez kliknięcia przeglądarka może odmówić pełnego ekranu. Wtedy mysz zostaje wolna, a na środku stoi przycisk powrotu.
+      keyGuard.engage().then(() => { if (keyGuard.isSafe()) player.lockMouse(); });
+    } else if (document.pointerLockElement) document.exitPointerLock();
+  });
+  document.querySelector('#fullscreen').addEventListener('click', grabInput);
 
   function pause() {
     player.setActive(false);
@@ -434,8 +448,11 @@ async function start() {
   }
 
   function updateHint() {
+    const free = document.pointerLockElement !== canvas, offer = Boolean(session) && !ui.menuOpen && !ui.weaponsOpen && free && keyGuard.lost;
+    ui.setFullscreenLost(keyGuard.lost, offer);
+    if (offer) return ui.setHint('');
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
-    else if (document.pointerLockElement !== canvas) ui.setHint('Kliknij, żeby złapać mysz');
+    else if (free) ui.setHint('Kliknij, żeby złapać mysz');
     else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała doleci tam, gdzie wskazuje kropka.');
     else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, scroll lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
     else ui.setHint('');

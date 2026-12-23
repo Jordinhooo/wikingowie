@@ -8,6 +8,7 @@ export const WORLD = {
   seaDepth: 2.5, // dno daleko za ścianą
   terrainRadius: 74,
   cell: 1.6, // bok trójkąta terenu
+  smoothRadius: 0.45, // z takiego koła uśrednia się wysokość, na której rysujemy postać
   beachHeight: 0.7,
   hillHeight: 1.8, // razem z plażą daje szczyty do ok. 2,5 m
   clearingRadius: 10, // polana bez drzew
@@ -42,8 +43,8 @@ export const SMITHY = {
   treeRadius: 5, // bliżej środka chatki nie sięga żadne drzewo ani kamień
   glow: 6, // jasność żaru
   smoke: { puffs: 14, life: 7, rise: 4, drift: 2 },
-  // Skrzynie obok chatki: miejsce, bok i obrót
-  crates: [{ x: 3, z: 1.1, size: 0.8, turn: 0.25 }, { x: 3.05, z: 0.1, size: 0.55, turn: -0.4 }, { x: -2.9, z: 0.7, size: 0.7, turn: 0.6 }],
+  // Skrzynie obok chatki: miejsce, bok i obrót. Między skrzynią a ścianą musi się zmieścić gracz (0,8 m).
+  crates: [{ x: 3, z: 1.1, size: 0.8, turn: 0.25 }, { x: 3.05, z: 0.1, size: 0.55, turn: -0.4 }, { x: -3.15, z: 0.7, size: 0.7, turn: 0.6 }],
 };
 
 // Smiðr. Miejsce liczone od środka chatki.
@@ -67,8 +68,11 @@ export const PLAYER = {
   radius: 0.4,
   runSpeed: 5,
   walkSpeed: 2.2,
-  acceleration: 12, // jak szybko prędkość dogania klawisze (1/s)
-  turnSpeed: 18, // jak szybko postać obraca się za kamerą (1/s)
+  // Zmiana prędkości w m/s²: rozpęd, hamowanie i zawracanie. Do biegu rozpędza się w ok. 0,23 s.
+  acceleration: 22,
+  braking: 28,
+  turning: 38,
+  turnSpeed: 16, // jak szybko postać obraca się za kamerą (1/s)
   pushSpeed: 6, // jak szybko gracze rozsuwają się, gdy na siebie wejdą (szybciej niż bieg)
   health: 100,
   stamina: 100,
@@ -153,10 +157,13 @@ export const JUMP = {
 
 export const ROLL = {
   distance: 3.5,
-  duration: 0.5,
+  duration: 0.85, // razem z wstawaniem
+  tumble: 0.5, // tyle trwa sam obrót, potem przyklęk i wstawanie
   safeTime: 0.3, // nietykalność od początku przewrotu
   stamina: 25,
   startSpeed: 1.5, // na początku szybciej niż średnio, pod koniec wolniej
+  tumbleShare: 0.85, // część drogi przebyta w obrocie, reszta to wytracanie prędkości przy wstawaniu
+  riseTurn: 7, // jak szybko wstający obraca się tam, gdzie patrzy (1/s)
 };
 
 export const COMBAT = {
@@ -260,10 +267,26 @@ export const CAMERA = {
 };
 
 export const ANIMATION = {
-  walkStride: 1.6, // metry na jeden pełny cykl kroków, zmierzone z ruchu stóp w klipach
+  walkStride: 1.45, // metry na jeden pełny cykl kroków, zgodnie z ruchem stóp w gait
   runStride: 2.9,
+  // Tor stopy na jeden cykl: [faza, przód-tył, wysokość kostki, pochylenie palców w dół]. Druga noga idzie pół cyklu później.
+  // hips: średnia wysokość, wychylenie i faza najniższego położenia bioder (raz na krok). spread: rozstaw stóp.
+  gait: {
+    walk: {
+      hips: { height: 0.757, bob: 0.011, low: 0 }, spread: 0.03,
+      foot: [[0, 0.27, 0.115, -0.3], [0.08, 0.155, 0.1, 0], [0.2, -0.015, 0.1, 0], [0.3, -0.16, 0.101, 0.03], [0.4, -0.29, 0.125, 0.25], [0.48, -0.37, 0.18, 0.55],
+        [0.57, -0.36, 0.235, 0.75], [0.68, -0.2, 0.235, 0.5], [0.78, 0.03, 0.175, 0.1], [0.88, 0.22, 0.14, -0.2], [0.95, 0.285, 0.128, -0.32]],
+    },
+    run: {
+      hips: { height: 0.742, bob: 0.016, low: 0.1 }, spread: 0.02,
+      foot: [[0, 0.3, 0.13, -0.15], [0.05, 0.155, 0.103, 0], [0.1, 0.01, 0.1, 0], [0.15, -0.135, 0.102, 0.05], [0.2, -0.28, 0.125, 0.28], [0.24, -0.39, 0.18, 0.55],
+        [0.31, -0.49, 0.31, 0.9], [0.4, -0.5, 0.42, 1.1], [0.5, -0.36, 0.45, 0.9], [0.6, -0.08, 0.37, 0.45], [0.7, 0.18, 0.27, 0.1], [0.8, 0.35, 0.22, -0.15], [0.9, 0.385, 0.18, -0.2]],
+    },
+  },
   blendTime: 0.12,
-  maxLegTurn: 0.9, // największy skręt nóg przy chodzeniu bokiem
+  speedBlend: 0.07, // jak szybko kroki doganiają prawdziwą prędkość
+  maxLegTurn: 1, // największy skręt nóg przy chodzeniu bokiem
+  backwards: [1.55, 1.95], // kąt ruchu, przy którym nogi przestają i zaczynają iść tyłem; różne, żeby nie przeskakiwały
   attackClip: { windup: 0.35, hit: 0.47, end: 0.85 }, // chwile w klipie Attack
   hitTime: 0.15, // odchylenie i błysk po trafieniu
   hitLean: 0.4,
@@ -274,7 +297,11 @@ export const ANIMATION = {
   bow: { lean: [0.3, 0.32], head: 0.85, twist: [-0.5, -0.8], hipTurn: -0.6 },
   // Przewrót: zgięcie uda, łydki i tułowia w kłębku, wysokość środka ciała stojącego i zwiniętego
   roll: { thigh: -2.0, shin: 2.2, curl: 0.65, center: 0.8, low: 0.42,
-    lift: [0, 0.06, 0.11, 0.48, 0.46, 0.1, -0.19, -0.26, -0.24, -0.05, 0] },
+    lift: [0, 0.07, 0.05, 0.05, 0.11, 0.34, 0.49, 0.52, 0.45, 0.26, 0.08, -0.07, -0.2, -0.22, -0.26, -0.26, -0.02, 0.32, 0.44, 0.26, 0.07],
+    riseLift: [0.07, 0.07, 0.1, 0.13, 0.14, 0.09, 0.03, 0], // to samo przy wstawaniu z kolana
+    // Przyklęk: wysokość bioder, zgięcie [uda, łydki] nogi z przodu i klęczącej, pochylenie tułowia i głowy.
+    // from: część obrotu, od której się zaczyna, hold: część wstawania, przez którą postać jeszcze klęczy.
+    kneel: { hips: 0.48, front: [-1.55, 1.55], back: [0.15, 1.4], lean: 0.28, head: -0.3, from: 0.7, hold: 0.12 } },
   // Skok: obroty uda i łydki w powietrzu (radiany), ugięcie kolan przy lądowaniu
   jump: { blendTime: 0.1, left: [-1.05, 1.45], right: [-0.4, 1.1], landTime: 0.24, landBend: 0.65, boneLength: 0.33 },
 };

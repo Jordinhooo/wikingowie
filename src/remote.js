@@ -5,7 +5,7 @@ import { CAMERA, JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
 import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
-import { heightAt, supportAt } from './world.js';
+import { heightAt, smoothHeightAt, supportAt } from './world.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -41,7 +41,7 @@ export function createRemotes(scene, events) {
 
   function entry(id) {
     if (!players.has(id))
-      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, roll: null, dead: false, x: 0, y: 0, z: 0 });
+      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, roll: null, turnLeft: 0, dead: false, x: 0, y: 0, z: 0 });
     return players.get(id);
   }
 
@@ -85,8 +85,14 @@ export function createRemotes(scene, events) {
 
   // Przewrót zaczyna się w tej samej chwili, w której postać zaczyna się na naszym ekranie przesuwać.
   function updateRoll(p, dt, state, yaw) {
+    // Wstając, postać płynnie obraca się z kierunku przewrotu tam, gdzie patrzy gracz.
+    if (!p.roll || p.roll.time >= ROLL.tumble) p.turnLeft *= Math.exp(-ROLL.riseTurn * dt);
+    else p.turnLeft = wrapAngle(p.roll.yaw - yaw);
     if (state.pose !== POSE.roll) return void (p.roll = null);
-    if (!p.roll) p.roll = { time: 0, yaw: Math.hypot(state.vx, state.vz) > 0.5 ? Math.atan2(state.vx, state.vz) : yaw };
+    if (!p.roll) {
+      p.roll = { time: 0, yaw: Math.hypot(state.vx, state.vz) > 0.5 ? Math.atan2(state.vx, state.vz) : yaw };
+      p.turnLeft = wrapAngle(p.roll.yaw - yaw);
+    }
     p.roll.time = Math.min(ROLL.duration, p.roll.time + dt);
   }
 
@@ -121,16 +127,16 @@ export function createRemotes(scene, events) {
       lift = Math.max(0, lift - (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
     }
     const wasDead = p.dead;
-    const y = heightAt(x, z) + lift, airborne = y - supportAt(x, z, y).height > 0.04;
+    const y = heightAt(x, z) + lift, support = supportAt(x, z, y), airborne = y - support.height > 0.04;
     Object.assign(p, { x, y, z, dead: a.pose === POSE.dead });
     if (wasDead && !p.dead) events.onRespawn(p);
     updateSwing(p, dt, now, a.pose);
     updateRoll(p, dt, a, yaw);
-    viking.root.position.set(p.x, p.y, p.z);
-    viking.root.rotation.y = p.roll?.yaw ?? yaw;
+    viking.root.position.set(p.x, airborne || support.object ? p.y : smoothHeightAt(x, z), p.z);
+    viking.root.rotation.y = yaw + p.turnLeft;
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
-      moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
+      moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw - p.turnLeft),
       swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy), pitch,
       blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, roll: p.roll && p.roll.time / ROLL.duration, airborne, isProtected: a.isProtected,
     });

@@ -95,6 +95,7 @@ button.primary:hover { background: #ecbb45; }
 #stamina i { background: #b98512; }
 #stamina b { font-size: 12px; line-height: 18px; }
 
+#fullscreen { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); width: auto; padding: 12px 24px; }
 #crosshair { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8); pointer-events: none; }
 #crosshair.reaches { background: #ff4a2e; box-shadow: 0 0 0 1.5px rgb(20 26 32 / 0.8), 0 0 0 3px #ff4a2e; }
 #blocked { position: fixed; left: 0; top: 0; }

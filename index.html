@@ -50,6 +50,7 @@
         <h2>Menu</h2>
         <p>Gra trwa dalej, inni nadal Cię widzą.</p>
         <button id="resume" type="button" class="primary">Wróć do gry</button>
+        <p id="fullscreen-note" class="note" hidden>Pełny ekran blokuje Ctrl+W, więc przewrót nie zamknie gry.</p>
         <div class="invite"></div>
         <h3>Na wyspie</h3>
         <ul id="players"></ul>
@@ -102,6 +103,7 @@
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 3c2 0 3 2.200 3 4.500S10 12 8.300 12 5 9.800 5 7.300 6 3 8 3Zm-2 10.500h4.200V16a2.100 2.100 0 0 1-4.200 0ZM16 8c2 0 3 2 3 4.300S17.400 17 15.700 17 13 14.800 13 12.500 14 8 16 8Zm-2.200 10.300H18V20a2.100 2.100 0 0 1-4.200 0Z" fill="currentColor"/></svg>
       Chód
     </div>
+    <button id="fullscreen" type="button" class="primary" hidden>Wróć na pełny ekran</button>
     <div id="crosshair" aria-hidden="true" hidden></div>
     <div id="blocked" aria-hidden="true" hidden></div>
     <div id="death" role="status" hidden>

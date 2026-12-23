@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
-import { ANIMATION, ARROW, NAME_TAG, PLAYER } from './config.js';
+import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL } from './config.js';
 import { BODY_PARTS } from './combat.js';
+import { makeGait } from './gait.js';
 import { recolor } from './lowpoly.js';
 import { BOW_POSE, BOW_STRING, WEAPON_MODELS, WEAPON_MOVES, makeArrow, makeQuiver } from './weapons.js';
 
-const { clamp, damp, lerp } = THREE.MathUtils;
+const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
 const LOWER_BODY = /^(hips|legL|legR|shinL|shinR|footL|footR)\./;
 const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#46606e');
@@ -23,9 +24,9 @@ export async function loadVikingModel() {
   if (model) return;
   model = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}viking.glb`);
   layers = { lower: {}, upper: {} };
-  for (const { name, duration, tracks } of model.animations) {
-    const key = name.toLowerCase();
-    layers.lower[key] = new THREE.AnimationClip(`${name}-lower`, duration, tracks.filter((t) => LOWER_BODY.test(t.name)));
+  for (const clip of model.animations) {
+    const { name, duration, tracks } = clip, key = name.toLowerCase();
+    layers.lower[key] = new THREE.AnimationClip(`${name}-lower`, duration, ANIMATION.gait[key] ? makeGait(key, clip, model.scene) : tracks.filter((t) => LOWER_BODY.test(t.name)));
     layers.upper[key] = new THREE.AnimationClip(`${name}-upper`, duration, tracks.filter((t) => !LOWER_BODY.test(t.name)));
   }
 }
@@ -137,7 +138,7 @@ export function createViking(teamHex) {
   const approach = (value, target, step) => value + clamp(target - value, -step, step);
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
-  let air = 0, landLeft = 0, wasAirborne = false, wasRolling = false;
+  let air = 0, landLeft = 0, wasAirborne = false, wasRolling = false, backwards = false;
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
   const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
   held.castShadow = held.receiveShadow = true;
@@ -373,18 +374,29 @@ export function createViking(teamHex) {
     hips.position.y -= 2 * boneLength * (1 - Math.cos(bend));
   }
 
-  // Zwija ciało w kłębek. Zwraca, jak bardzo jest zwinięte (0-1).
+  // Przewrót: najpierw obrót zwiniętego ciała (tumble 0-1), z którego postać wychodzi na jedno kolano, potem spokojnie wstaje.
+  // Zwraca { tumble, tuck: jak bardzo ciało jest zwinięte, rise: postęp wstawania 0-1 } albo null.
   function poseRoll(roll) {
     if (roll !== null && !wasRolling) listeners.onMove?.('roll', 1);
     wasRolling = roll !== null;
-    if (roll === null) return 0;
-    const { thigh, shin, curl } = ANIMATION.roll, tuck = Math.min(1, 2.4 * Math.sin(Math.PI * roll));
+    if (roll === null) return null;
+    const { thigh, shin, curl, kneel } = ANIMATION.roll, time = roll * ROLL.duration;
+    const tumble = Math.min(1, time / ROLL.tumble), rise = Math.max(0, (time - ROLL.tumble) / (ROLL.duration - ROLL.tumble));
+    const tuck = Math.min(1, 2.4 * Math.sin(Math.PI * tumble)), down = smoothstep(tumble, kneel.from, 1) * (1 - smoothstep(rise, kneel.hold, 1));
     for (const [leg, lowerLeg] of [[legL, shinL], [legR, shinR]]) {
       leg.quaternion.slerp(turn.setFromAxisAngle(SIDE, thigh), tuck);
       lowerLeg.quaternion.slerp(turn.setFromAxisAngle(SIDE, shin), tuck);
     }
     for (const bone of [spine, chest, head]) bone.quaternion.premultiply(turn.setFromAxisAngle(SIDE, curl * tuck));
-    return tuck;
+    for (const [leg, lowerLeg, foot, [thighBend, shinBend]] of [[legL, shinL, footL, kneel.front], [legR, shinR, footR, kneel.back]]) {
+      leg.quaternion.slerp(turn.setFromAxisAngle(SIDE, thighBend), down);
+      lowerLeg.quaternion.slerp(turn.setFromAxisAngle(SIDE, shinBend), down);
+      foot.quaternion.slerp(turn.identity(), down);
+    }
+    hips.position.y = lerp(hips.position.y, kneel.hips, down);
+    for (const bone of [spine, chest]) bone.quaternion.premultiply(turn.setFromAxisAngle(SIDE, kneel.lean * down));
+    head.quaternion.premultiply(turn.setFromAxisAngle(SIDE, kneel.head * down));
+    return { tumble, tuck, rise };
   }
 
   return {
@@ -421,21 +433,21 @@ export function createViking(teamHex) {
     update(dt, { speed = 0, moveAngle = 0, swing = null, heavy = false, pitch = 0, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false } = {}) {
       time += dt;
       const blend = dt / ANIMATION.blendTime;
-      shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.blendTime, dt);
+      shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.speedBlend, dt);
       strike = approach(strike, swing === null || dead ? 0 : 1, blend);
       guard = approach(guard, blocking && !dead ? 1 : 0, blend);
       dizzy = approach(dizzy, stunned && !dead ? 1 : 0, blend);
-      const moving = clamp(shownSpeed / PLAYER.walkSpeed, 0, 1);
+      const moving = Math.sqrt(clamp(shownSpeed / PLAYER.walkSpeed, 0, 1)); // wolniej niż chód: i krótsze, i rzadsze kroki
       const running = clamp((shownSpeed - PLAYER.walkSpeed) / (PLAYER.runSpeed - PLAYER.walkSpeed), 0, 1);
       setWeights(moving, running);
 
       // Przy cofaniu nogi idą od tyłu, przy ruchu bokiem biodra skręcają w stronę marszu.
-      const backwards = Math.abs(moveAngle) > 1.8;
+      if (speed > 0.3) backwards = Math.abs(moveAngle) > ANIMATION.backwards[backwards ? 0 : 1];
       const legAngle = backwards ? moveAngle - Math.sign(moveAngle) * Math.PI : moveAngle;
       const wantedTurn = speed > 0.3 && !dead ? clamp(legAngle, -ANIMATION.maxLegTurn, ANIMATION.maxLegTurn) : moves?.bow && !dead ? ANIMATION.bow.hipTurn * strike : 0;
       legTurn = damp(legTurn, wantedTurn, 1 / ANIMATION.blendTime, dt);
 
-      const stride = lerp(ANIMATION.walkStride, ANIMATION.runStride, running);
+      const stride = lerp(ANIMATION.walkStride * Math.max(0.2, moving), ANIMATION.runStride, running);
       const lastPhase = phase;
       phase = (phase + (backwards ? -1 : 1) * (shownSpeed / stride) * dt + 1) % 1;
       // Stopy dotykają ziemi na początku i w połowie cyklu.
@@ -454,7 +466,7 @@ export function createViking(teamHex) {
       bones.forEach((bone, i) => clean[i].copy(bone.quaternion));
       cleanHips.copy(hips.position);
       poseJump(dt, airborne && !dead && roll === null);
-      const tuck = poseRoll(dead ? null : roll);
+      const rolled = poseRoll(dead ? null : roll);
       hips.quaternion.premultiply(turn.setFromAxisAngle(UP, legTurn));
       spine.quaternion.premultiply(turn.setFromAxisAngle(UP, -legTurn / 2));
       chest.quaternion.premultiply(turn);
@@ -471,15 +483,15 @@ export function createViking(teamHex) {
       fall = dead ? Math.min(1, fall + dt / ANIMATION.fallTime) : 0;
       root.rotation.x = -(Math.PI / 2) * fall * fall;
       root.position.y += ANIMATION.lieHeight * fall * fall;
-      if (roll !== null && !dead) { // pełny obrót wokół środka ciała, a nie wokół stóp
-        const { center, low, lift } = ANIMATION.roll, angle = 2 * Math.PI * roll * roll * (3 - 2 * roll), yaw = root.rotation.y;
-        const at = roll * (lift.length - 1), i = Math.min(lift.length - 2, Math.floor(at)); // zwinięte ciało nie jest kołem, lift trzyma je tuż nad ziemią
+      if (rolled) { // pełny obrót wokół środka ciała, a nie wokół stóp
+        const { center, low } = ANIMATION.roll, { tumble, tuck, rise } = rolled, lift = rise > 0 ? ANIMATION.roll.riseLift : ANIMATION.roll.lift, angle = 2 * Math.PI * tumble * tumble * (3 - 2 * tumble), yaw = root.rotation.y;
+        const at = (rise || tumble) * (lift.length - 1), i = Math.min(lift.length - 2, Math.floor(at)); // zwinięte ciało nie jest kołem, lift trzyma je tuż nad ziemią
         root.rotation.x = angle;
         root.position.y += lerp(center, low, tuck) - center * Math.cos(angle) + lerp(lift[i], lift[i + 1], at - i);
         root.position.x -= center * Math.sin(angle) * Math.sin(yaw);
         root.position.z -= center * Math.sin(angle) * Math.cos(yaw);
       }
-      if (tag) tag.sprite.visible = !dead && roll === null;
+      if (tag) tag.sprite.visible = !dead && !(rolled?.tumble < 1);
       const shown = !isProtected || Math.floor(time / ANIMATION.blinkTime) % 2 === 0;
       for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh);
       held.visible = quiver.visible = shown;

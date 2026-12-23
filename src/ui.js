@@ -223,6 +223,13 @@ export function createUI(actions, { volume, muted }) {
       $('#roll-keys').textContent = works ? 'Ctrl albo C' : 'C';
       for (const note of document.querySelectorAll('.ctrl-note')) note.hidden = works;
     },
+    // lost: pełny ekran jest możliwy, ale wyłączony. offer: gra czeka na kliknięcie, więc przycisk stoi na środku ekranu.
+    setFullscreenLost(lost, offer) {
+      const text = lost ? 'Wróć na pełny ekran' : 'Wróć do gry';
+      if ($('#resume').textContent !== text) $('#resume').textContent = text;
+      $('#fullscreen-note').hidden = !lost;
+      $('#fullscreen').hidden = !offer;
+    },
     setWalking(walking) {
       $('#walking').hidden = !walking;
     },

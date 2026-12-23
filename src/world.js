@@ -53,6 +53,11 @@ for (let j = -ROWS; j <= ROWS; j++)
 const gridHeight = (i, j) =>
   Math.abs(i) > COLS || Math.abs(j) > ROWS ? -WORLD.seaDepth : gridHeights[(j + ROWS) * WIDTH + i + COLS];
 
+const SMOOTH_POINTS = [0.5, 1].flatMap((share, ring) => Array.from({ length: 6 }, (_, i) => {
+  const angle = ((i + ring / 2) / 6) * Math.PI * 2;
+  return [Math.sin(angle) * share * WORLD.smoothRadius, Math.cos(angle) * share * WORLD.smoothRadius];
+}));
+
 // Wysokość dokładnie na narysowanym trójkącie, więc stopy nie wiszą i nie zapadają się.
 export function heightAt(x, z) {
   const v = z / ROW, u = x / WORLD.cell - v / 2;
@@ -64,6 +69,13 @@ export function heightAt(x, z) {
   }
   const far = gridHeight(i + 1, j + 1);
   return far + (1 - fu) * (below - far) + (1 - fv) * (right - far);
+}
+
+// Wysokość terenu bez ostrych krawędzi trójkątów, tylko do rysowania postaci i kamery: bieg po nich nie szarpie.
+export function smoothHeightAt(x, z) {
+  let sum = heightAt(x, z);
+  for (const [dx, dz] of SMOOTH_POINTS) sum += heightAt(x + dx, z + dz);
+  return sum / (SMOOTH_POINTS.length + 1);
 }
 
 // ---------- drzewa i kamienie ----------
@@ -205,7 +217,7 @@ function leaveCircle(o, pos) {
 
 function resolveCollisions(pos, falling) {
   if (falling) slideOff(pos);
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 12; pass++) { // w klinie między dwoma przedmiotami trzeba kilku przybliżeń
     let touched = false;
     for (const b of solids.boxes) if (!(falling && b.stand) && !isOverBox(b, pos) && leaveBox(b, pos)) touched = true;
     for (const o of solids.circles) if (!(falling && o.stand) && !isOverCircle(o, pos) && leaveCircle(o, pos)) touched = true;

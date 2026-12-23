@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki),
-`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
+`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -41,9 +41,13 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   - atak: klip `Attack` do 0,35 s to zamach (lekki trwa 0,25 s, mocny 0,5 s), tam klip czeka, dopóki trzymany jest przycisk,
     a po puszczeniu gra dalej z prędkością ok. 1,4;
   - skok: podkurczone nogi w powietrzu i krótkie ugięcie kolan przy lądowaniu;
-  - przewrót: postać zwija się i robi pełny obrót wokół środka ciała. `ANIMATION.roll.lift` trzyma ją tuż nad ziemią;
+  - przewrót: postać zwija się, robi pełny obrót wokół środka ciała, wychodzi na jedno kolano i wstaje. `ANIMATION.roll.lift` i `riseLift`
+    to zmierzone poprawki, które trzymają ją tuż nad ziemią, więc po zmianie ułożenia ciała trzeba je zmierzyć od nowa;
   - trafienie: krótkie odchylenie do tyłu i błysk koloru (0,15 s);
   - śmierć: przewrócenie całego modelu na plecy w 0,6 s.
+- Nogi i biodra klipów `Walk` i `Run` liczy przy starcie `gait.js` z toru stóp w `ANIMATION.gait`. W modelu biodra opadały dwa razy na krok
+  i postać podskakiwała. `walkStride` i `runStride` muszą pasować do toru: stopa na ziemi cofa się z prędkością biegu, więc się nie ślizga.
+- Postać i kamerę rysujemy na `smoothHeightAt()` (teren bez ostrych krawędzi trójkątów), a zasady gry liczą `heightAt()`.
 - Atak i blok w ruchu: podziel każdy klip na dwie warstwy i odtwarzaj je niezależnie.
   Dolna warstwa to ścieżki pasujące do `/^(hips|legL|legR|shinL|shinR|footL|footR)\./`, górna to cała reszta.
   Przykład: nogi z `Run` + góra z `Attack`. Przejścia `crossFade` ok. 0,12 s.
@@ -86,7 +90,9 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - WASD ruch względem kamery, mysz obraca kamerę (pointer lock, widok zza pleców), postać patrzy tam gdzie kamera.
 - Shift przełącza chód i bieg jednym kliknięciem (przytrzymanie nic więcej nie zmienia). Przy chodzie widać ikonę obok pasków.
 - Ctrl albo C: przewrót w stronę trzymanych WASD, bez nich do przodu.
-- Ctrl+W nie może zamknąć gry: wejście do gry włącza pełny ekran i `navigator.keyboard.lock()` (bez Esc). Bez blokady
+- Prędkość zmienia się o stałą wartość na sekundę (`PLAYER.acceleration`, `braking`, `turning`), pełny bieg po ok. 0,23 s.
+- Ctrl+W nie może zamknąć gry: wejście do gry włącza pełny ekran, a po nim `navigator.keyboard.lock()` (bez Esc). Wyjście z pełnego ekranu
+  otwiera menu z przyciskiem „Wróć na pełny ekran”, który włącza blokadę od nowa. Bez kliknięcia przeglądarka na to nie pozwala. Bez blokady
   (Firefox, Safari, poza pełnym ekranem) przeglądarka pyta przed zamknięciem, a menu każe używać C.
 - Lewy przycisk: lekki atak. Wciśnięcie scrolla: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
@@ -127,8 +133,10 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Odrzut to prędkość gasnąca wykładniczo (współczynnik 6/s), dodawana do ruchu. Musi uwzględniać kolizje. Ma być lekki, bez utraty sterowania.
 - Skok: wysokość 1,2 m, grawitacja 20 m/s², 10 staminy, tylko z ziemi. W powietrzu można atakować, ale nie blokować.
   W zamachu skok nie może zabrać staminy potrzebnej na cios. Drzewa, kamienie i ściana zatrzymują też w powietrzu.
-- Przewrót (`ROLL`): 3,5 m w 0,5 s, 25 staminy, tylko z ziemi, nietykalność przez pierwsze 0,3 s. Przerywa zamach, ale nie wyprowadzony cios.
-  W trakcie nie ma ataku, bloku ani skoku. Przeszkody i ściana zatrzymują jak zwykle.
+- Przewrót (`ROLL`): 3,5 m, 0,85 s (0,5 s obrotu i 0,35 s wstawania z kolana), 25 staminy, tylko z ziemi, nietykalność przez pierwsze 0,3 s.
+  Przerywa zamach, ale nie wyprowadzony cios. W trakcie nie ma ataku, bloku ani skoku. Przeszkody i ściana zatrzymują jak zwykle.
+- Atak wciśnięty w przewrocie czeka i rusza zaraz po nim. Gdy przycisk już puszczono, cios albo strzał wychodzi po najkrótszym zamachu.
+  Prawy przycisk go kasuje.
 - Cios trafia tylko przy różnicy wysokości stóp poniżej 1,5 m.
 - Śmierć: odrodzenie po 4 s na brzegu, najdalej od innych, 2 s nietykalności (postać miga). Życie wraca 5/s po 8 s bez obrażeń.
 

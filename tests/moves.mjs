@@ -13,10 +13,12 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   const safe = hit() === null, busy = f.startWindup(false) === 'busy' && f.startJump() === 'busy' && f.startRoll() === 'busy';
   f.update(0.04, { block: true });
   const noBlock = !f.blocking, open = hit()?.damage === 15;
-  f.update(0.19);
+  f.update(0.5);
+  const still = f.roll !== null && f.startWindup(false) === 'busy';
+  f.update(0.04);
   const g = createFighter();
   g.stamina = 24;
-  check('przewrót: 25 staminy, nietykalny 0,3 s, trwa 0,5 s', started === 'started' && paid === 75 && safe && busy && noBlock && open && f.roll === null && g.startRoll() === 'tired' && g.stamina === 24);
+  check('przewrót: 25 staminy, nietykalny 0,3 s, trwa 0,85 s', started === 'started' && paid === 75 && safe && busy && still && noBlock && open && f.roll === null && g.startRoll() === 'tired' && g.stamina === 24);
 
   // ---------- dwie strony ----------
   const context = await browser.newContext();
@@ -44,7 +46,7 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
     await a.waitForTimeout(250);
     const film = b.evaluate(() => new Promise((done) => {
       const seen = [], begin = performance.now();
-      const tick = () => { const [p] = __game.remotes.positions(); seen.push({ roll: p.roll?.time ?? null, x: p.x, z: p.z }); if (performance.now() - begin < 1100) requestAnimationFrame(tick); else done(seen); };
+      const tick = () => { const [p] = __game.remotes.positions(); seen.push({ roll: p.roll?.time ?? null, x: p.x, z: p.z }); if (performance.now() - begin < 1500) requestAnimationFrame(tick); else done(seen); };
       tick();
     }));
     const from = await where(a);
@@ -53,9 +55,9 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
     if (move) await a.keyboard.up(move);
     await a.waitForTimeout(350);
     if (!move) await b.screenshot({ path: `${shots}przewrot-u-innych.png` });
-    await a.waitForTimeout(500);
+    await a.waitForTimeout(800);
     const to = await where(a), seen = await film, rolling = seen.filter((s) => s.roll !== null), end = seen.at(-1);
-    check(name, near(to.x - from.x, wantX, 0.35) && near(to.z - from.z, wantZ, 0.35) && rolling.length > 15 && Math.max(...rolling.map((s) => s.roll)) > 0.4 && near(end.x, to.x, 0.05) && near(end.z, to.z, 0.05),
+    check(name, near(to.x - from.x, wantX, 0.35) && near(to.z - from.z, wantZ, 0.35) && rolling.length > 15 && Math.max(...rolling.map((s) => s.roll)) > 0.75 && near(end.x, to.x, 0.05) && near(end.z, to.z, 0.05),
       `(${(to.x - from.x).toFixed(2)}, ${(to.z - from.z).toFixed(2)}) m, drugi gracz widzi obrót przez ${rolling.length} klatek`);
   }
   // Cios w pierwszych 0,3 s przewrotu nic nie robi, także przez sieć.
@@ -71,6 +73,73 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   };
   check('przewrót pozwala uniknąć ciosu', (await dodge(true)) === 100 && (await dodge(false)) === 85);
 
+  // ---------- atak wciśnięty w trakcie przewrotu ----------
+  await put(b, 20, 0);
+  const queue = async (weapon, act) => {
+    await a.evaluate((w) => __game.player.setWeapon(w), weapon);
+    await put(a, 0, 0);
+    await a.waitForTimeout(150);
+    const film = a.evaluate(() => new Promise((done) => {
+      const { player } = __game, seen = [], begin = performance.now();
+      const tick = () => { const f = player.fighter, t = performance.now() - begin; seen.push({ t: t / 1000, roll: f.roll !== null, phase: f.swing?.phase ?? '', heavy: f.swing?.heavy, stamina: f.stamina, arrows: __game.arrows.list.length }); if (t < 2100) requestAnimationFrame(tick); else done(seen); };
+      tick();
+    }));
+    await a.keyboard.press('KeyC');
+    await a.waitForTimeout(300);
+    await act();
+    const seen = await film, end = seen.find((s, i) => !s.roll && seen[i - 1]?.roll)?.t, first = seen.find((s) => s.phase)?.t, blow = seen.find((s) => s.phase === 'strike');
+    return { wait: first - end, windup: blow && blow.t - first, heavy: blow?.heavy, shot: seen.some((s) => s.arrows > 0), any: first !== undefined };
+  };
+  const click = async () => { await a.mouse.down(); await a.waitForTimeout(60); await a.mouse.up(); };
+  const quick = await queue('sword', click), long = await queue('sword', async () => { await a.mouse.down(); await a.waitForTimeout(1300); await a.mouse.up(); });
+  const heavy = await queue('sword', async () => { await a.keyboard.press('KeyE'); }), bow = await queue('bow', click);
+  const cancelled = await queue('sword', async () => { await a.mouse.down(); await a.waitForTimeout(60); await a.mouse.down({ button: 'right' }); await a.mouse.up({ button: 'right' }); await a.mouse.up(); });
+  await a.evaluate(() => __game.player.setWeapon('sword'));
+  check('kliknięcie w przewrocie: cios zaraz po nim, po najkrótszym zamachu', Math.abs(quick.wait) < 0.04 && near(quick.windup, 0.25, 0.05) && near(heavy.windup, 0.5, 0.05) && heavy.heavy === true, `zamach ${quick.windup?.toFixed(2)} s, mocny ${heavy.windup?.toFixed(2)} s`);
+  check('przytrzymanie w przewrocie ładuje do puszczenia, łuk też strzela', Math.abs(long.wait) < 0.04 && long.windup > 0.6 && bow.shot && near(bow.windup, 0.3, 0.05), `trzymany ${long.windup?.toFixed(2)} s, łuk ${bow.windup?.toFixed(2)} s`);
+  check('prawy przycisk kasuje czekający atak', !cancelled.any);
+
+  // ---------- płynny bieg ----------
+  await a.evaluate(() => { __game.paused = true; });
+  const gait = await a.evaluate(() => {
+    const { player, viking } = __game, V = player.pos.constructor, at = (name) => viking.root.getObjectByName(name).getWorldPosition(new V()), out = {};
+    const run = (keys, walking, seconds, x = 0, z = -7, yaw = 0) => {
+      player.keys.clear();
+      player.walking = walking;
+      player.placeAt(x, z, yaw);
+      for (let i = 0; i < 60; i++) player.update(1 / 60);
+      keys.forEach((k) => player.keys.add(k));
+      const rows = [];
+      for (let i = 0; i < seconds * 120; i++) {
+        player.update(1 / 120);
+        viking.root.updateMatrixWorld(true);
+        rows.push({ v: Math.hypot(player.vel.x, player.vel.z), hips: at('hips').y - viking.root.position.y, root: viking.root.position.y, foot: at('footL'), base: viking.root.position.y });
+      }
+      player.keys.clear();
+      return rows;
+    };
+    for (const [name, walking, seconds] of [['run', false, 2.4], ['walk', true, 3]]) {
+      const rows = run(['KeyW'], walking, seconds).slice(80), hips = rows.map((r) => r.hips);
+      let peaks = 0, slide = 0, planted = 0;
+      for (let i = 1; i < rows.length - 1; i++) {
+        if (hips[i] > hips[i - 1] && hips[i] >= hips[i + 1]) peaks++;
+        const [p, q] = [rows[i - 1], rows[i]];
+        if (q.foot.y - q.base < 0.115 && p.foot.y - p.base < 0.115) { slide += Math.hypot(q.foot.x - p.foot.x, q.foot.z - p.foot.z) * 120; planted++; }
+      }
+      out[name] = { bounce: Math.max(...hips) - Math.min(...hips), peaks: peaks / (rows.length / 120), slide: slide / planted, lowest: Math.min(...rows.map((r) => r.foot.y - r.base)) };
+    }
+    const hill = run(['KeyW'], false, 6, -20, -10, 1.2), up = hill.slice(1).map((r, i) => (r.root - hill[i].root) * 120);
+    out.jolt = Math.max(...up.slice(1).map((v, i) => Math.abs(v - up[i])));
+    const start = run(['KeyW'], false, 1);
+    out.start = start.findIndex((r) => r.v > 4.9) / 120;
+    out.step = Math.max(...start.slice(1).map((r, i) => r.v - start[i].v)) * 120;
+    return out;
+  });
+  await a.evaluate(() => { __game.paused = false; __game.player.walking = false; });
+  check('bieg bez podskakiwania', gait.run.bounce < 0.045 && gait.run.peaks < 4.5 && gait.walk.bounce < 0.03 && gait.run.lowest > 0.08, `biodra ${(gait.run.bounce * 100).toFixed(1)} cm, ${gait.run.peaks.toFixed(1)} razy na sekundę, w chodzie ${(gait.walk.bounce * 100).toFixed(1)} cm`);
+  check('stopy nie ślizgają się po ziemi', gait.run.slide < 0.6 && gait.walk.slide < 0.5, `w biegu ${gait.run.slide.toFixed(2)} m/s, w chodzie ${gait.walk.slide.toFixed(2)} m/s`);
+  check('teren nie szarpie, rozpęd jest równy', gait.jolt < 0.2 && near(gait.start, 0.22, 0.05) && gait.step < 25, `pełny bieg po ${gait.start.toFixed(2)} s`);
+
   // ---------- przeszkody, wszystko liczone na jednej stronie ----------
   await a.evaluate(() => { __game.paused = true; });
   const rolls = await a.evaluate(({ hx, hz }) => {
@@ -78,13 +147,13 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
     let wall = 0, tree = 0, hut = 0, exact = [], runs = 0, at = '', quickest = 0;
     const go = (x, z, yaw, dt) => {
       player.fighter.stamina = 100;
-      for (let i = 0; i < 40; i++) player.update(1 / 60);
+      for (let i = 0; i < 40; i++) player.update(1 / 30);
       player.fighter.stamina = 100;
       player.placeAt(x, z, yaw);
       player.roll();
       let { x: lastX, z: lastZ } = player.pos;
       runs++;
-      for (let t = 0; t < 0.7; t += dt) {
+      for (let t = 0; t < 1; t += dt) {
         player.update(dt);
         const p = player.pos, again = { x: p.x, y: p.y, z: p.z };
         wall = Math.max(wall, Math.hypot(p.x, p.z));
@@ -240,6 +309,27 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   check('kropka w grze na środku, w menu ukryta', visible && near(dot.x, 0, 0.6) && near(dot.y, 0, 0.6) && dot.size <= 6 && await a.isHidden('#crosshair'));
   check('suwak głośności widać od razu w menu Esc', order);
   await a.screenshot({ path: `${shots}menu-esc.png` });
+  const label = await a.textContent('#resume');
+  await a.click('#resume');
+  await a.waitForFunction(() => __game.keyGuard.isSafe() && document.pointerLockElement && !__game.ui.menuOpen);
+  check('przycisk powrotu włącza pełny ekran i blokadę od nowa', label === 'Wróć na pełny ekran' && await a.isHidden('#fullscreen'));
+  // Esc przy otwartym oknie broni zamyka też pełny ekran, a bez kliknięcia przeglądarka nie włączy go sama. Tu udajemy tę odmowę,
+  // bo polecenia testu przeglądarka liczy jak kliknięcia.
+  await a.evaluate(() => { const { x, z } = __game.smith.root.position; __game.player.placeAt(x - Math.sin(0.994) * 2.2, z + Math.cos(0.994) * 2.2, 2.15); });
+  await a.waitForTimeout(150);
+  await a.keyboard.press('KeyF');
+  await a.waitForTimeout(400);
+  await a.evaluate(() => {
+    document.documentElement.requestFullscreen = () => Promise.reject(new Error('odmowa'));
+    Object.defineProperty(navigator.userActivation, 'isActive', { configurable: true, get: () => false });
+    document.exitFullscreen();
+  });
+  await a.waitForSelector('#fullscreen:not([hidden])');
+  await a.screenshot({ path: `${shots}pelny-ekran.png` });
+  await a.evaluate(() => { delete document.documentElement.requestFullscreen; delete navigator.userActivation.isActive; });
+  await a.click('#fullscreen');
+  await a.waitForFunction(() => __game.keyGuard.isSafe() && document.pointerLockElement);
+  check('przycisk na środku ekranu też przywraca blokadę', await a.isHidden('#fullscreen'));
   const other = await browser.newContext(), plain = watch(await other.newPage()); // przeglądarka bez blokady klawiatury, jak Firefox
   await plain.addInitScript(() => Object.defineProperty(Navigator.prototype, 'keyboard', { get: () => undefined }));
   await plain.goto(`${url}?net=local`);
