@@ -30,6 +30,7 @@ const RECIPES = {
   ],
   stepGrass: [{ noise: true, from: 620, to: 300, time: 0.09, attack: 0.012, width: 1.2 }, { from: 95, to: 60, time: 0.06, gain: 0.5 }],
   stepSand: [{ noise: true, from: 2100, to: 1100, time: 0.13, attack: 0.03, width: 1.4 }],
+  stepWood: [{ from: 190, to: 120, time: 0.08, fade: 3 }, { noise: true, from: 900, to: 420, time: 0.05, gain: 0.7, width: 1.2 }],
   stepWater: [
     { noise: true, from: 500, to: 1700, time: 0.22, attack: 0.03, width: 0.9 }, { from: 260, to: 620, time: 0.09, delay: 0.05, gain: 0.25 },
   ],

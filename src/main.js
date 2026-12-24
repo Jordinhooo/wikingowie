@@ -8,7 +8,10 @@ import { MAX_PLAYERS, connect } from './net.js';
 import { createSmith } from './npc.js';
 import { createPlayer } from './player.js';
 import { createRemotes, parseLook } from './remote.js';
+import { createHarbor } from './harbor.js';
+import { createMountains } from './mountains.js';
 import { createSmithy } from './smithy.js';
+import { createVillage } from './village.js';
 import { createSound } from './sound.js';
 import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadTagFont, loadVikingModel } from './viking.js';
@@ -40,12 +43,14 @@ async function start() {
 
   const keyGuard = createKeyGuard(() => session !== null);
   const sound = createSound();
-  const smithy = createSmithy(scene);
+  const smithy = createSmithy(scene), harbor = createHarbor(scene);
+  createVillage(scene);
+  createMountains(scene);
   const smith = createSmith(scene, { onStrike: (place) => { if (session) sound.play('anvil', place); } });
   // Bez `position` dźwięk należy do własnej postaci.
   function soundMove(kind, position, strength) {
     const { x, y, z } = position ?? player.pos;
-    const surface = world.surfaceAt(x, z), at = position && { x, y, z };
+    const surface = world.surfaceAt(x, z, y), at = position && { x, y, z };
     if (kind === 'step' || surface === 'water') sound.play(`step${surface[0].toUpperCase()}${surface.slice(1)}`, at, strength);
     if (kind !== 'step') sound.play(kind, at, strength);
   }
@@ -526,6 +531,7 @@ async function start() {
       island.update(time, viking.root.position, Math.PI);
     }
     smithy.update(time);
+    harbor.update(time);
     smith.update(dt, camera);
     updateSmith();
     updateHint();

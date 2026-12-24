@@ -2,7 +2,7 @@
 // Kształt mapy zależy tylko od WORLD.seed, więc każdy gracz widzi i omija to samo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAMERA, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PLAYER, SMITHY, WORLD } from './config.js';
+import { CAMERA, GROVES, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PIER, PLAYER, SMITHY, VILLAGE, WORLD } from './config.js';
 import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -37,7 +37,8 @@ function shapeHeight(x, z) {
   const hills = WORLD.hillHeight * bumps * smoothstep(inland, 4, 14);
   const outsideClearing = smoothstep(r, WORLD.clearingRadius - 3, WORLD.clearingRadius + 4);
   const outsideSmithy = smoothstep(Math.hypot(x - SMITHY.x, z - SMITHY.z), SMITHY.flatRadius, SMITHY.blendRadius);
-  return lerp(WORLD.clearingHeight, beach + hills, outsideClearing * outsideSmithy);
+  const outsideVillage = smoothstep(Math.hypot(x - VILLAGE.x, z - VILLAGE.z), VILLAGE.flatRadius, VILLAGE.blendRadius);
+  return lerp(VILLAGE.height, lerp(WORLD.clearingHeight, beach + hills, outsideClearing * outsideSmithy), outsideVillage);
 }
 
 // Teren to siatka trójkątów równobocznych. Punkt (i, j) leży w x = (i + j/2) * cell, z = j * ROW.
@@ -78,6 +79,35 @@ export function smoothHeightAt(x, z) {
   return sum / (SMOOTH_POINTS.length + 1);
 }
 
+// ---------- wioska: miejsca i ścieżki ----------
+
+const villageSin = Math.sin(VILLAGE.yaw), villageCos = Math.cos(VILLAGE.yaw);
+export const inVillage = (x, z) => ({ x: VILLAGE.x + x * villageCos + z * villageSin, z: VILLAGE.z - x * villageSin + z * villageCos });
+
+const pathPieces = VILLAGE.paths.flatMap((line) => line.slice(1).map((end, i) => [inVillage(...line[i]), inVillage(...end)]));
+const toCenter = Math.hypot(VILLAGE.x, VILLAGE.z);
+const pierPiece = [inVillage(0, PIER.start - toCenter), inVillage(0, PIER.end - toCenter)];
+
+function distanceTo([a, b], x, z) {
+  const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}
+
+// Metry do krawędzi ścieżki, ujemne na ścieżce. Krawędź jest lekko nierówna.
+function pathEdge(x, z) {
+  let nearest = Infinity;
+  for (const piece of pathPieces) nearest = Math.min(nearest, distanceTo(piece, x, z));
+  return nearest - VILLAGE.pathHalf - 0.5 * (noise(x / 1.7 + 9, z / 1.7 + 9) - 0.5);
+}
+
+// Czy miejsce jest zajęte przez polanę, chatkę kowala, wioskę, ścieżkę albo pomost.
+function reserved(x, z, radius) {
+  return Math.hypot(x, z) < WORLD.clearingRadius + radius
+    || Math.hypot(x - SMITHY.x, z - SMITHY.z) < SMITHY.treeRadius + radius
+    || Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < VILLAGE.treeRadius + radius
+    || pathEdge(x, z) < VILLAGE.pathGap + radius || distanceTo(pierPiece, x, z) < PIER.width / 2 + WORLD.minGap + radius;
+}
+
 // ---------- drzewa i kamienie ----------
 
 // { kind, variant, x, z, scale, turn, radius, top }
@@ -85,6 +115,16 @@ export const obstacles = placeObstacles();
 
 function placeObstacles() {
   const random = rng(WORLD.seed + 1), placed = [];
+  const add = (kind, variant, x, z, scale, turn) => {
+    const spec = OBSTACLES[kind], ground = heightAt(x, z), { stand } = spec;
+    placed.push({
+      kind, variant, x, z, scale, turn, radius: spec.radius * scale, top: ground + spec.top * scale,
+      stand: stand && { radius: stand.radius * scale, top: ground + stand.height * scale, drop: stand.drop * scale },
+    });
+  };
+  const crowded = (x, z, radius, gap) => placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + radius + gap);
+
+  VILLAGE.rocks.forEach(([x, z, scale], i) => { const at = inVillage(x, z); add('rock', i % OBSTACLE_VARIANTS, at.x, at.z, scale, i * 2); });
   for (const [kind, spec] of Object.entries(OBSTACLES)) {
     let left = spec.count;
     for (let tries = 0; left > 0 && tries < 20000; tries++) {
@@ -94,15 +134,23 @@ function placeObstacles() {
       const variant = Math.floor(random() * OBSTACLE_VARIANTS);
       const turn = random() * Math.PI * 2;
       const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance, radius = spec.radius * scale;
-      if (distance < WORLD.clearingRadius + radius) continue;
-      if (distance > shoreRadiusAt(angle) - spec.shoreGap) continue;
-      if (Math.hypot(x - SMITHY.x, z - SMITHY.z) < SMITHY.treeRadius + radius) continue;
-      if (placed.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + radius + WORLD.minGap)) continue;
-      const ground = heightAt(x, z), { stand } = spec;
-      placed.push({
-        kind, variant, x, z, scale, turn, radius, top: ground + spec.top * scale,
-        stand: stand && { radius: stand.radius * scale, top: ground + stand.height * scale, drop: stand.drop * scale },
-      });
+      if (distance > shoreRadiusAt(angle) - spec.shoreGap || reserved(x, z, radius) || crowded(x, z, radius, WORLD.minGap)) continue;
+      add(kind, variant, x, z, scale, turn);
+      left--;
+    }
+  }
+
+  const groves = [];
+  for (let tries = 0; groves.length < GROVES.count && tries < 4000; tries++) {
+    const angle = random() * Math.PI * 2, distance = Math.sqrt(random()) * WORLD.shoreRadius, x = Math.cos(angle) * distance, z = Math.sin(angle) * distance;
+    if (distance > shoreRadiusAt(angle) - GROVES.shoreGap || reserved(x, z, 3) || groves.some((g) => Math.hypot(g.x - x, g.z - z) < GROVES.apart)) continue;
+    groves.push({ x, z });
+    let left = GROVES.pines;
+    for (let i = 0; left > 0 && i < 300; i++) {
+      const turn = random() * Math.PI * 2, away = Math.sqrt(random()) * GROVES.radius, scale = lerp(...OBSTACLE_SCALE, random()), radius = OBSTACLES.pine.radius * scale;
+      const px = x + Math.cos(turn) * away, pz = z + Math.sin(turn) * away, variant = Math.floor(random() * OBSTACLE_VARIANTS);
+      if (shoreDistance(px, pz) < OBSTACLES.pine.shoreGap || reserved(px, pz, radius) || crowded(px, pz, radius, GROVES.gap)) continue;
+      add('pine', variant, px, pz, scale, turn);
       left--;
     }
   }
@@ -116,15 +164,18 @@ export function shorePoint(angle, inland) {
 }
 
 // Metry do linii wody, ujemne w morzu.
-export const shoreDistance = (x, z) => shoreRadiusAt(Math.atan2(z, x)) - Math.hypot(x, z);
+export function shoreDistance(x, z) { return shoreRadiusAt(Math.atan2(z, x)) - Math.hypot(x, z); }
 
 const sandLimit = (x, z) => 0.42 + 0.2 * noise(x / 5 + 40, z / 5 + 40);
 
-// Po czym się chodzi: 'water', 'sand' albo 'grass', zgodnie z kolorem terenu.
-export function surfaceAt(x, z) {
+// Po czym się chodzi: 'water', 'sand' (także ubita ścieżka) albo 'grass', zgodnie z kolorem terenu.
+// Z wysokością stóp `y` także 'wood', gdy ktoś stoi na pomoście albo skrzyni.
+export function surfaceAt(x, z, y) {
+  const under = y === undefined ? null : supportAt(x, z, y).object;
+  if (under?.surface) return under.surface;
   const height = heightAt(x, z);
   if (height < -0.03) return 'water';
-  return height < sandLimit(x, z) ? 'sand' : 'grass';
+  return height < sandLimit(x, z) || pathEdge(x, z) < 0 ? 'sand' : 'grass';
 }
 
 // ---------- kolizje ----------
@@ -132,8 +183,10 @@ export function surfaceAt(x, z) {
 // Oprócz drzew i kamieni: budynki i postacie niezależne, które dopisują się same.
 // circles: { x, z, radius, top, stand }, boxes: { x, z, halfX, halfZ, sin, cos, bottom, top, stand } obrócone wokół pionu.
 // stand: można na tym stanąć i przejść górą. Bez tego przedmiot zatrzymuje na każdej wysokości, jak pień albo ściana.
+// surface: 'wood' daje drewniany odgłos kroków. full: strzała wbija się w całe koło, a nie tylko w środek.
+// solidAt(x, y): przedmiot ze szparami (płot), kamera go nie zauważa, a strzały trafiają tylko w to, co widać.
 // covers: (x, y, z, margin) => boolean, czyli dachy: zatrzymują kamerę, ale nie gracza
-const solids = { circles: [...obstacles], boxes: [], covers: [] };
+export const solids = { circles: [...obstacles], boxes: [], covers: [] };
 
 export function addSolids({ circles = [], boxes = [], covers = [] }) {
   solids.circles.push(...circles);
@@ -244,7 +297,7 @@ export function moveWithCollisions(pos, dx, dz, falling = false) {
 export function insideSolid(x, y, z, margin = 0) {
   for (const o of solids.circles) if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return true;
   for (const b of solids.boxes) {
-    if (y > b.top + margin || y < b.bottom - margin) continue;
+    if (b.solidAt || y > b.top + margin || y < b.bottom - margin) continue;
     const local = intoBox(b, x, z);
     if (Math.abs(local.x) < b.halfX + margin && Math.abs(local.z) < b.halfZ + margin) return true;
   }
@@ -268,7 +321,7 @@ export function arrowBlocked(x, y, z) {
   for (const o of solids.circles) {
     const dx = x - o.x, dz = z - o.z, reach = Math.hypot(dx, dz);
     if (!o.kind) {
-      if (y < o.top && reach < o.radius * NARROW) return true;
+      if (y < o.top && reach < o.radius * (o.full ? 1 : NARROW)) return true;
       continue;
     }
     if (reach > 1.7 * o.scale) continue;
@@ -278,7 +331,7 @@ export function arrowBlocked(x, y, z) {
   for (const b of solids.boxes) {
     if (y > b.top || y < b.bottom) continue;
     const local = intoBox(b, x, z);
-    if (Math.abs(local.x) < b.halfX && Math.abs(local.z) < b.halfZ) return true;
+    if (Math.abs(local.x) < b.halfX && Math.abs(local.z) < b.halfZ && (!b.solidAt || b.solidAt(local.x, y))) return true;
   }
   return solids.covers.some((cover) => cover(x, y, z, -0.05));
 }
@@ -304,19 +357,26 @@ export function clearDistance(from, dir, max) {
 
 function terrainColor(height, x, z) {
   const patch = noise(x / 5 + 40, z / 5 + 40);
-  if (height < -1.4) return '#5f8f93';
-  if (height < -0.35) return '#a59c78';
+  if (height < -1.4) return '#2f7f92';
+  if (height < -0.35) return '#6f9a8c';
   if (height < 0.05) return '#c4aa7a';
+  const path = pathEdge(x, z);
+  if (path < 0) return path < -0.55 ? '#a9804f' : '#9a7244';
   if (height < sandLimit(x, z)) return '#dcc48c';
-  if (Math.hypot(x, z) < WORLD.clearingRadius - 1 + patch * 2) return '#93a957';
-  return patch > 0.55 ? '#7f9f4a' : '#6f9345';
+  if (Math.hypot(x, z) < WORLD.clearingRadius - 1 + patch * 2) return '#789c3a';
+  return patch > 0.55 ? '#568d33' : '#497e2c';
 }
 
 function makeTerrain() {
-  const byColor = new Map();
-  const addFace = (...points) => {
-    const [x, y, z] = [0, 1, 2].map((k) => (points[0][k] + points[1][k] + points[2][k]) / 3);
+  const byColor = new Map(), between = (a, b) => a.map((v, k) => (v + b[k]) / 2);
+  const addFace = (a, b, c, splits = 2) => {
+    const points = [a, b, c], [x, y, z] = [0, 1, 2].map((k) => (points[0][k] + points[1][k] + points[2][k]) / 3);
     if (Math.hypot(x, z) > WORLD.terrainRadius) return;
+    if (splits > 0 && y > 0 && Math.abs(pathEdge(x, z)) < (splits === 2 ? 1.4 : 0.8)) { // drobniejsze trójkąty na brzegu ścieżki, kształt terenu bez zmian
+      const ab = between(a, b), bc = between(b, c), ca = between(c, a);
+      for (const small of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) addFace(...small, splits - 1);
+      return;
+    }
     const color = terrainColor(y, x, z);
     if (!byColor.has(color)) byColor.set(color, []);
     byColor.get(color).push(...points.flat());
@@ -365,7 +425,7 @@ function makeWater() {
   for (let i = 0; i < p.count; i++) p.setXYZ(i, stretch(p.getX(i)), 0, stretch(p.getZ(i)));
   p.setUsage(THREE.DynamicDrawUsage);
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    color: '#3f94ad', transparent: true, opacity: 0.72, flatShading: true, roughness: 0.35, metalness: 0,
+    color: '#1d7fa8', transparent: true, opacity: 0.8, flatShading: true, roughness: 0.35, metalness: 0,
   }));
   mesh.frustumCulled = false;
   const update = (time) => {
@@ -382,7 +442,7 @@ function makeWater() {
 function makeSeabed() {
   const mesh = new THREE.Mesh(
     new THREE.CircleGeometry(WATER_SIZE, 48).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#5f8f93', roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: '#2f7f92', roughness: 1 }),
   );
   mesh.position.y = -WORLD.seaDepth - 0.05;
   return mesh;

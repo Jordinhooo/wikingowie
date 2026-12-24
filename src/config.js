@@ -1,5 +1,7 @@
 // Wszystkie liczby balansu w jednym miejscu. Metry, sekundy, radiany.
 
+const DEGREES = Math.PI / 180;
+
 export const WORLD = {
   seed: 7341, // zmiana ziarna = inna mapa u wszystkich graczy
   shoreRadius: 42,
@@ -27,6 +29,8 @@ export const OBSTACLES = {
   // stand: na kamieniu można stać. Promień, wysokość na środku i spadek ku krawędzi.
   rock: { count: 20, radius: 0.72, top: 0.75, shoreGap: 1.5, sink: 0.05, stand: { radius: 0.62, height: 0.6, drop: 0.17 } },
 };
+// Kępy sosen, dokładane po pojedynczych drzewach. gap: przejście między sosnami w kępie, gracz ma 0,8 m.
+export const GROVES = { count: 9, pines: 6, radius: 4.6, apart: 9.5, gap: 1, shoreGap: 7 };
 export const OBSTACLE_VARIANTS = 3;
 export const OBSTACLE_SCALE = [0.8, 1.4];
 
@@ -45,6 +49,75 @@ export const SMITHY = {
   smoke: { puffs: 14, life: 7, rise: 4, drift: 2 },
   // Skrzynie obok chatki: miejsce, bok i obrót. Między skrzynią a ścianą musi się zmieścić gracz (0,8 m).
   crates: [{ x: 3, z: 1.1, size: 0.8, turn: 0.25 }, { x: 3.05, z: 0.1, size: 0.55, turn: -0.4 }, { x: -3.15, z: 0.7, size: 0.7, turn: 0.6 }],
+};
+
+// Wioska między polaną a wschodnim brzegiem. Wszystkie miejsca w wiosce liczone są od jej środka: +z w stronę morza, środek wyspy leży na z = -24.
+// Przejścia między przedmiotami muszą mieć ponad 0,8 m albo być całkiem zamknięte. Sprawdza to tests/village.mjs.
+const VILLAGE_ANGLE = 22.5 * DEGREES; // między dwoma miejscami startu graczy
+export const VILLAGE = {
+  x: 24 * Math.cos(VILLAGE_ANGLE),
+  z: 24 * Math.sin(VILLAGE_ANGLE),
+  yaw: 90 * DEGREES - VILLAGE_ANGLE,
+  seed: 77,
+  height: 0.9,
+  flatRadius: 11.5, // tu teren jest równy
+  blendRadius: 17,
+  treeRadius: 12, // bliżej nie rośnie żadne losowe drzewo
+  pathHalf: 0.85,
+  pathGap: 1.1, // odstęp drzew i kamieni od krawędzi ścieżki
+  paths: [
+    [[0.2, -15.6], [1.1, -12], [0, -8], [0.2, -2], [-0.2, 4], [0.3, 10], [0, 15.2]], // polana, wioska, pomost
+    [[5.3, -19.7], [3.4, -16.4], [0.9, -12.4]], // do Smiðra
+    [[-3.4, -4.6], [0.1, -4.2]], [[3.6, -3.8], [0.1, -3.3]], [[-3.7, 3.3], [-0.1, 3.7]], [[3.5, 4.4], [0, 4.9]], // do drzwi
+  ],
+  huts: [
+    { x: -5.9, z: -4.6, turn: 90 * DEGREES }, { x: 6, z: -3.8, turn: -90 * DEGREES },
+    { x: -6.1, z: 3.6, turn: 98 * DEGREES }, { x: 5.9, z: 4.2, turn: -98 * DEGREES },
+  ],
+  fences: [
+    [[-2.1, -9.7], [-6.6, -9], [-9.7, -6.6], [-9.7, -1.4]],
+    [[2.1, -9.7], [7, -8.6], [9.8, -5.6], [9.8, -0.8]],
+    [[-9.8, 1.2], [-9.6, 7], [-4.3, 8.8]],
+    [[3.2, 9], [8.7, 7.7]],
+  ],
+  barrels: [[-3.2, -6.05], [-3.15, -6.8], [3.25, -2.35], [3.1, 2.75], [-3.26, 5.35], [2, 13.2], [2.75, 13.1]],
+  crates: [
+    { x: 6.3, z: -1.42, size: 0.8, turn: 0.04 }, { x: 5.45, z: -1.56, size: 0.55, turn: -0.05 }, { x: 3.2, z: 6.75, size: 0.7, turn: 0.4 },
+    { x: -2, z: 13.2, size: 0.75, turn: 0.3 }, { x: -2.95, z: 13.35, size: 0.55, turn: -0.2 },
+  ],
+  logs: [{ x: -6.2, z: -1.95, turn: 0 }],
+  rocks: [[3.4, -7.5, 0.8], [8.9, 1.3, 1], [-8.4, 0, 0.85], [-2.9, 10.4, 1.1], [4.2, 11.3, 0.9]], // x, z, skala
+};
+
+// Pomost na przedłużeniu ścieżki. start i end: metry od środka wyspy.
+export const PIER = { seed: 78, start: 37.6, end: 46.5, width: 2.1, top: 0.55 };
+
+// Łódź stoi burtą do końca pomostu, tuż za niewidzialną ścianą (46 m).
+export const BOAT = {
+  distance: 48.9,
+  x: 0.4,
+  turn: 100 * DEGREES,
+  mast: 6.2,
+  yard: 4.4,
+  sailTop: 5.7,
+  sailBottom: 2,
+  brace: -52 * DEGREES, // obrót żagla wokół masztu
+  moorings: [[2.6, 0.95, 5.1], [-2.4, 0.95, 5.3]], // gdzie cumy dochodzą do burty, liczone od środka pomostu
+};
+
+// Góry za morzem. Kąty w stopniach (0 = wschód, 90 = południe), odległość i wysokość w metrach.
+export const MOUNTAINS = {
+  seed: 91,
+  ranges: [
+    { angle: 5, spread: 62, peaks: 5, distance: 215, height: 62 },
+    { angle: 95, spread: 40, peaks: 3, distance: 225, height: 52 },
+    { angle: 178, spread: 50, peaks: 4, distance: 220, height: 58 },
+    { angle: 272, spread: 66, peaks: 5, distance: 215, height: 66 },
+  ],
+  snowLine: [0.54, 0.66], // od jakiej części wysokości leży śnieg
+  rock: ['#646d80', '#586175', '#70798c'],
+  snow: '#f3f6fa',
+  forest: '#4d6f4c',
 };
 
 // Smiðr. Miejsce liczone od środka chatki.
@@ -78,7 +151,6 @@ export const PLAYER = {
   stamina: 100,
 };
 
-const DEGREES = Math.PI / 180;
 
 // Dane broni. ready: czy można ją wybrać. shield: czy blokuje tarczą. blockPass: część obrażeń, którą przepuszcza blok bez tarczy.
 // windup: najkrótszy zamach, dłużej trwa, dopóki przycisk jest wciśnięty. hitAt i duration liczone od wyprowadzenia ciosu.
@@ -221,7 +293,7 @@ export const SOUND = {
   reach: { anvil: 10 }, // te dźwięki cichną równomiernie i dalej w ogóle ich nie słychać
   loudness: {
     swingLight: 0.35, swingHeavy: 0.5, hurtLight: 0.8, hurtHeavy: 1, shield: 0.8, guardBreak: 1, death: 0.9, respawn: 0.4,
-    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, jump: 0.25, land: 0.5, roll: 0.4, anvil: 0.7, bowShot: 0.55, arrowStick: 0.5,
+    stepGrass: 0.22, stepSand: 0.16, stepWater: 0.28, stepWood: 0.24, jump: 0.25, land: 0.5, roll: 0.4, anvil: 0.7, bowShot: 0.55, arrowStick: 0.5,
   },
 };
 

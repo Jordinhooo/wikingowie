@@ -13,7 +13,9 @@ export async function runTest(port, run) {
     root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error', server: { port, strictPort: false, hmr: false },
   });
   await server.listen();
-  const launch = (channel) => chromium.launch({ channel, args: ['--ignore-gpu-blocklist', '--enable-gpu'] });
+  // Na baterii Chrome obcina wszystko do 30 FPS. FULL_FPS=1 zdejmuje limit, żeby zmierzyć samą grę.
+  const unlimited = process.env.FULL_FPS ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [];
+  const launch = (channel) => chromium.launch({ channel, args: ['--ignore-gpu-blocklist', '--enable-gpu', ...unlimited] });
   const browser = await launch('chrome').catch(() => launch('msedge'));
   const problems = [], relayFailures = new Set();
   let failed = 0;

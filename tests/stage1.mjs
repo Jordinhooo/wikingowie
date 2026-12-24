@@ -86,13 +86,14 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
           const angle = (i / 72) * Math.PI * 2;
           player.placeAt(Math.sin(angle) * 44.5, Math.cos(angle) * 44.5, angle);
           const from = Math.atan2(player.pos.x, player.pos.z);
+          const nearPier = player.pos.x > 0 && Math.abs(player.pos.z * Math.cos(Math.PI / 8) - player.pos.x * Math.sin(Math.PI / 8)) < 6; // pomost zatrzymuje idących wzdłuż ściany
           keys.forEach((k) => player.keys.add(k));
           for (let t = 0; t < 2.5; t += dt) { player.update(dt); maxRadius = Math.max(maxRadius, r()); }
           player.keys.clear();
           minReached = Math.min(minReached, r());
           deepest = Math.min(deepest, player.pos.y);
           const turned = Math.atan2(player.pos.x, player.pos.z) - from;
-          if (keys.length > 1) minSlide = Math.min(minSlide, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * 46);
+          if (keys.length > 1 && !nearPier) minSlide = Math.min(minSlide, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * 46);
           runs++;
         }
     for (let i = 0; i < 72; i++) { // bardzo mocny odrzut w stronę morza
@@ -144,7 +145,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
       length += Math.hypot(p.x - x, p.z - z);
       bad ||= ![p.x, p.y, p.z, c.x, c.y, c.z].every(Number.isFinite);
       maxRadius = Math.max(maxRadius, Math.hypot(p.x, p.z));
-      footError = Math.max(footError, Math.abs(p.y - world.heightAt(p.x, p.z)));
+      footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
       cameraUnder = Math.max(cameraUnder, world.heightAt(c.x, c.z) - c.y, -c.y);
       for (const o of world.obstacles) {
         overlap = Math.max(overlap, o.radius + 0.4 - Math.hypot(p.x - o.x, p.z - o.z));
@@ -174,7 +175,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     const list = __game.world.obstacles;
     return { rocks: list.filter((o) => o.kind === 'rock').length, trees: list.filter((o) => o.kind !== 'rock').length, nearest: Math.min(...list.map((o) => Math.hypot(o.x, o.z))) };
   });
-  check('liczba drzew i kamieni, wolna polana', map.trees === 70 && map.rocks === 20 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
+  check('liczba drzew i kamieni, wolna polana', map.trees === 114 && map.rocks === 25 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
 
   // ---------- zrzuty ----------
   await page.evaluate(() => { __game.paused = true; });

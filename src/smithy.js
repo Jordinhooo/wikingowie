@@ -19,11 +19,20 @@ export const anvilPlace = { ...toWorld(ANVIL.x, ANVIL.z), y: heightAt(SMITHY.x, 
 
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
-function makeShield(colors) {
+export function makeShield(colors) {
   const sectors = Array.from({ length: 8 }, (_, i) => [new THREE.CylinderGeometry(0.42, 0.42, 0.05, 2, 1, false, (i * Math.PI) / 4, Math.PI / 4), colors[i % 2]]);
   const size = 0.72;
   return [...sectors, [new THREE.TorusGeometry(0.42, 0.03, 4, 16).rotateX(Math.PI / 2), '#59636b'], [new THREE.IcosahedronGeometry(0.11, 0).scale(1, 0.6, 1).translate(0, 0.03, 0), '#9aa3ab']]
     .map(([geometry, color]) => [geometry.rotateX(Math.PI / 2).scale(size, size, size), color]); // przodem w +Z
+}
+
+// Skrzynia z desek w ramie z listew, stoi na y = 0.
+export function crateParts(side) {
+  const bar = side * 0.12, out = side / 2, parts = [[box(side * 0.94, side * 0.94, side * 0.94, 0, side / 2, 0), '#9a7142']];
+  for (const y of [bar / 2, side - bar / 2]) for (const e of [-1, 1])
+    parts.push([box(side, bar, bar, 0, y, e * (out - bar / 2)), '#75512e'], [box(bar, bar, side, e * (out - bar / 2), y, 0), '#75512e']);
+  for (const a of [-1, 1]) for (const e of [-1, 1]) parts.push([box(bar, side, bar, a * (out - bar / 2), side / 2, e * (out - bar / 2)), '#75512e']);
+  return parts;
 }
 
 // Deska szczytowa od okapu przez kalenicę, zakończona smoczą głową z otwartym pyskiem.
@@ -103,16 +112,7 @@ function buildParts() {
   add(new THREE.CylinderGeometry(0.26, 0.52, 0.55, 4, 1).rotateY(Math.PI / 4).translate(HEARTH.x, 1.82, HEARTH.z), STONE);
   add(rough(new THREE.BoxGeometry(0.38, CHIMNEY_TOP - 2, 0.38, 1, 5, 1), 0.025, random).translate(HEARTH.x, (CHIMNEY_TOP + 2) / 2, HEARTH.z), '#777d82');
 
-  // Skrzynie obok chatki: deski w ramie z listew.
-  for (const { x, z, size: side, turn } of SMITHY.crates) {
-    const put = (geometry, color) => add(geometry.rotateY(turn).translate(x, 0, z), color), bar = side * 0.12, out = side / 2;
-    put(box(side * 0.94, side * 0.94, side * 0.94, 0, side / 2, 0), '#9a7142');
-    for (const y of [bar / 2, side - bar / 2]) for (const e of [-1, 1]) {
-      put(box(side, bar, bar, 0, y, e * (out - bar / 2)), '#75512e');
-      put(box(bar, bar, side, e * (out - bar / 2), y, 0), '#75512e');
-    }
-    for (const a of [-1, 1]) for (const e of [-1, 1]) put(box(bar, side, bar, a * (out - bar / 2), side / 2, e * (out - bar / 2)), '#75512e');
-  }
+  for (const { x, z, size, turn } of SMITHY.crates) for (const [geometry, color] of crateParts(size)) add(geometry.rotateY(turn).translate(x, 0, z), color);
   return parts;
 }
 
@@ -161,7 +161,7 @@ function solids(ground) {
       { ...block(ANVIL.x + 0.08, ANVIL.z, 0.34, 0.22, 0.87), stand: true },
       block(HEARTH.x, HEARTH.z, 0.39, 0.34, CHIMNEY_TOP),
       ...SMITHY.crates.map(({ x, z, size, turn }) => ({
-        ...block(x, z, size / 2, size / 2, size), sin: Math.sin(SMITHY.yaw + turn), cos: Math.cos(SMITHY.yaw + turn), stand: true,
+        ...block(x, z, size / 2, size / 2, size), sin: Math.sin(SMITHY.yaw + turn), cos: Math.cos(SMITHY.yaw + turn), stand: true, surface: 'wood',
       })),
     ],
     covers: [cover],

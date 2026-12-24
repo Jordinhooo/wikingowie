@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/stage1.mjs && node tests/stage2.mjs && node tests/stage3.mjs && node tests/sound.mjs && node tests/smithy.mjs && node tests/weapons.mjs && node tests/bow.mjs && node tests/arsenal.mjs && node tests/moves.mjs",
+    "test": "node tests/stage1.mjs && node tests/village.mjs && node tests/stage2.mjs && node tests/stage3.mjs && node tests/sound.mjs && node tests/smithy.mjs && node tests/weapons.mjs && node tests/bow.mjs && node tests/arsenal.mjs && node tests/moves.mjs",
     "test:net": "node tests/internet.mjs",
     "test:page": "node tests/published.mjs"
   },
