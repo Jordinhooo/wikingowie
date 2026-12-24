@@ -269,12 +269,12 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
       let miss = 99;
       for (let i = 0; i < 280 && !arrow.stuck; i++) { arrows.update(1 / 120); const v = arrow.pos.clone().sub(eye); miss = Math.min(miss, v.sub(look.clone().multiplyScalar(v.dot(look))).length()); }
       const v = arrow.pos.clone().sub(eye), off = v.sub(look.clone().multiplyScalar(v.dot(look))).length();
-      out.push({ name, stuck: arrow.stuck, off, up });
+      out.push({ name, stuck: arrow.stuck, off, up, below: v.y < 0 });
     }
     player.setWeapon('sword');
     return out;
   });
-  check('strzała trafia w miejsce pod kropką', shotsAt.slice(0, 4).every((s) => s.stuck && s.off < 0.45) && shotsAt[4].up > 0.9, shotsAt.map((s) => (s.name === 'w górę' ? 'w górę leci pionowo' : `${s.name}: ${(s.off * 100).toFixed(0)} cm od kropki`)).join(', '));
+  check('strzała trafia z bliska w kropkę, a dalej spada pod nią', shotsAt.slice(0, 2).every((s) => s.stuck && s.off < 0.15) && shotsAt.slice(2, 4).every((s) => s.stuck && s.below && s.off > 0.25 && s.off < 1.5) && shotsAt[4].up > 0.9, shotsAt.map((s) => (s.name === 'w górę' ? 'w górę leci pionowo' : `${s.name}: ${(s.off * 100).toFixed(0)} cm od kropki`)).join(', '));
   await a.evaluate(() => { __game.paused = false; });
 
   // ---------- chód, celownik, klawisze ----------

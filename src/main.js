@@ -235,17 +235,7 @@ async function start() {
     return targets.map((target) => ({ target, direction: aim(pos, yaw, target, attack.reach, attack.arc) })).filter((t) => t.direction);
   }
 
-  // Kierunek strzału, przy którym opadająca strzała przejdzie przez cel. Gdy cel jest za daleko dla tej prędkości,
-  // strzela się pod kątem, który daje najdalszy lot w tę stronę.
-  function aimedDirection(to, speed) {
-    const flat = Math.hypot(to.x, to.z), g = ARROW.gravity, v2 = speed * speed;
-    if (flat < 0.05) return to.normalize();
-    const root = v2 * v2 - g * (g * flat * flat + 2 * to.y * v2);
-    const angle = root >= 0 ? Math.atan2(v2 - Math.sqrt(root), g * flat) : Math.PI / 4 + Math.atan2(to.y, flat) / 2;
-    return to.set((to.x / flat) * Math.cos(angle), Math.sin(angle), (to.z / flat) * Math.cos(angle));
-  }
-
-  // Strzała rusza z łuku i leci płaskim łukiem do punktu pod kropką.
+  // Strzała rusza z łuku prosto w punkt pod kropką i po drodze opada. Poprawki na opad celowo nie ma: daleki cel wymaga celowania nad nim.
   function launch(power) {
     const { x, y, z } = player.pos, chest = new THREE.Vector3(x, y + ARROW.chestHeight, z), from = viking.bowPosition(new THREE.Vector3());
     const way = from.clone().sub(chest), length = way.length(), look = camera.getWorldDirection(new THREE.Vector3());
@@ -253,19 +243,29 @@ async function start() {
     let free = 0;
     while (free < length && !world.arrowBlocked(...chest.clone().addScaledVector(way, Math.min(length, free + 0.05) / length))) free += 0.05;
     from.copy(chest).addScaledVector(way, Math.min(length, free) / length);
-    const speed = byPower(WEAPONS.bow.shot.speed, power), { point: target, solid } = aimPoint(ARROW.aimRange), to = target.clone().sub(from);
+    const { point: target, solid } = aimPoint(ARROW.aimRange);
+    if (!solid) target.copy(camera.position).addScaledVector(look, player.cameraDistance + ARROW.openRange);
+    const to = target.clone().sub(from), distance = to.length();
     // Cel tuż obok łuku albo za nim: strzała leci po prostu tam, gdzie patrzymy.
-    const near = to.angleTo(look) > ARROW.maxTurn, direction = near ? look : aimedDirection(to, speed);
-    return { from, direction, speed, target, solid };
+    const direction = to.angleTo(look) > ARROW.maxTurn ? look : to.normalize();
+    return { from, direction, speed: byPower(WEAPONS.bow.shot.speed, power), distance };
   }
 
-  // Gdzie naprawdę zatrzyma się strzała, jeśli coś zasłania łuk, choć nie zasłania kropki. Zwykle null.
+  // Miejsce, w którym coś zasłania łuk, choć nie zasłania kropki. Zwykle null.
+  // Przeszkoda musi stać na prostej od łuku do celu. Samo opadanie strzały nie pokazuje znaku, żeby nie podpowiadał, gdzie spadnie.
   function blockedAt(power) {
-    const { from, direction, speed, target, solid } = launch(power), vel = direction.multiplyScalar(speed), targets = alive(), distance = from.distanceTo(target), time = 1 / 60;
-    const pos = from.clone();
-    for (let t = 0; t < ARROW.life && (solid || pos.distanceTo(from) < distance); t += time) {
-      if (!advanceArrow(pos, vel, time, targets)) continue;
-      if (pos.clone().sub(camera.position).angleTo(camera.getWorldDirection(new THREE.Vector3())) < ARROW.blockedAngle) return null;
+    const { from, direction, speed, distance } = launch(power), targets = alive(), pos = from.clone();
+    const besideDot = () => pos.clone().sub(camera.position).angleTo(camera.getWorldDirection(new THREE.Vector3())) >= ARROW.blockedAngle;
+    for (let d = ARROW.step; d < distance; d += ARROW.step) {
+      pos.copy(from).addScaledVector(direction, d);
+      if (!world.arrowBlocked(pos.x, pos.y, pos.z) && !targets.some((t) => touchesBody(pos, t))) continue;
+      if (!besideDot()) return null;
+      // Miejsce bierzemy z prawdziwego lotu, bo opadająca strzała może przejść pod gałęzią.
+      const vel = direction.multiplyScalar(speed), reach = d + ARROW.blockedSlack;
+      pos.copy(from);
+      let hit = null;
+      while (!hit && pos.distanceTo(from) < reach) hit = advanceArrow(pos, vel, 1 / 60, targets);
+      if (!hit || !besideDot()) return null;
       const { x, y, z } = pos.project(camera);
       return z < 1 ? { x: ((x + 1) / 2) * innerWidth, y: ((1 - y) / 2) * innerHeight } : null;
     }
@@ -462,7 +462,7 @@ async function start() {
     if (offer) return ui.setHint('');
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (free) ui.setHint('Kliknij, żeby złapać mysz');
-    else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała doleci tam, gdzie wskazuje kropka.');
+    else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała opada, więc w daleki cel mierz wyżej.');
     else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, scroll lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
     else ui.setHint('');
   }

@@ -162,13 +162,18 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 ## Łuk
 
 - Przytrzymanie lewego napina, puszczenie strzela, prawy przerywa. Bez bloku i bez mocnego ataku. Strzał kosztuje 10 staminy, potem 0,5 s przerwy.
-- Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 45-70 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
-- Tor jest płaski: `ARROW.gravity` 6 m/s², przy pełnym napięciu na 20 m strzała opada o 25 cm. Rusza z łuku w dłoni, a kąt strzału
-  uwzględnia opadanie, więc trafia dokładnie w miejsce pod kropką. Gdy coś zasłania łuk, ale nie kropkę, czerwony X pokazuje, gdzie strzała utknie.
-  Wbija się w ziemię, ściany i widoczny kształt drzew (`arrowBlocked()` w `world.js`, węższy niż koła kolizji) i znika po 5 s.
+- Napięcie od 0,3 s do 1 s daje 10-25 obrażeń i 30-50 m/s. Szybkie kliknięcie strzela samo po 0,3 s z najmniejszą siłą.
+- Daleki strzał wymaga umiejętności: `ARROW.gravity` 18 m/s², przy pełnym napięciu strzała opada pod kropkę 0,4 m na 10 m, 1,4 m na 20 m i 5,8 m na 40 m.
+  Rusza z łuku w dłoni prosto w punkt pod kropką, bez żadnej poprawki na opad, więc daleko trzeba celować nad przeciwnikiem.
+  Gdy pod kropką jest niebo, leci w kierunku patrzenia (`ARROW.openRange` wyrównuje tylko to, że łuk jest obok kamery).
+- Gdy coś zasłania łuk, ale nie kropkę, czerwony X pokazuje, gdzie strzała utknie. X nie może pokazywać samego opadu, bo podpowiadałby, gdzie strzała spadnie.
+- Strzała wbija się w ziemię, ściany i widoczny kształt drzew (`arrowBlocked()` w `world.js`, węższy niż koła kolizji) i znika po 5 s.
 - Tor zależy tylko od startu, więc każdy liczy go u siebie. Trafienia w graczy sprawdza wyłącznie strzelający.
-- Postawa łucznika (`poseArcher()` w `viking.js`, liczby w `BOW_POSE` i `ANIMATION.bow`): łuk pionowo w lewej ręce, prawa dłoń przy policzku,
-  tułów pochyla się za celem. Kołczan jest na plecach tylko z łukiem.
+- Postawa łucznika (`poseArcher()` w `viking.js`, liczby w `BOW_POSE` i `ANIMATION.bow`). W strzale lewa ręka jest prosta, łuk
+  pionowy, prawa dłoń na cięciwie przy policzku. Bez celowania łuk jest niesiony ukośnie w lekko ugiętej ręce, z dala od ciała. Liczby i kolejność ruchów
+  (`order`) są dobrane pomiarem przenikania, więc po zmianie trzeba je sprawdzić od nowa. Kołczan jest na plecach tylko z łukiem.
+- Dłoń w modelu to jeden klocek, dlatego łucznik ma zamiast niej pięści z palcami (`makeFist()`), a trójkąty dłoni są ukryte (`handlessIndex()`).
+  Łuk składa się z majdanu i dwóch ramion, które uginają się razem z cięciwą.
 - Strzały zostają w ciele (`arrows.inBodies`): 60 s albo do śmierci, najwyżej 30 na gracza. Miejsce to `spot`: numer kości z `BODY_PARTS`, punkt
   i kierunek względem tej kości. Liczy je strzelający (`findSpot()`), a trafiony potwierdza w `hurt`. Strzał zatrzymany tarczą nie zostaje.
   Dołączający później dostaje listę w zdarzeniu `{t:'arrows', list}`.

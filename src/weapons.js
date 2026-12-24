@@ -35,12 +35,44 @@ export const makeAxe = () => assemble(3, [
   [slab([[-0.03, 0.78], [-0.14, 0.76], [-0.14, 0.92], [-0.03, 0.9]], 0.05), DARK_IRON],
 ]);
 
-// Cięciwa jest osobno, bo w dłoni się napina. Strzała leci w stronę +X łuku.
-export const BOW_STRING = { x: -0.393, y: 0.64 };
-export const makeBow = (withString = true) => assemble(4, [
-  [new THREE.TorusGeometry(0.72, 0.02, 5, 14, 2.2).rotateZ(-1.1).translate(-0.72, 0, 0), WOOD],
-  [rod(0.03, 0.16), LEATHER], ...(withString ? [[rod(0.004, 2 * BOW_STRING.y, 0, 3).translate(BOW_STRING.x, 0, 0), '#d9d2bd']] : []),
-]);
+// Łuk: strzała leci w stronę +X, majdan jest w zerze. Ramiona są osobno, bo przy naciąganiu się uginają, a cięciwa napina się razem z nimi.
+export const BOW_STRING = { x: -0.232, y: 0.665 }; // zaczep cięciwy na końcu ramienia
+const LIMB = [[0, 0.06, 0.021], [0.016, 0.17, 0.021], [0.002, 0.31, 0.019], [-0.058, 0.45, 0.016], [-0.148, 0.565, 0.013], [-0.222, 0.64, 0.011], [-0.236, 0.695, 0.01], [-0.212, 0.735, 0.008]]; // [x, y, promień]
+const limbParts = (side) => [
+  ...LIMB.slice(1).map(([x, y, radius], i) => {
+    const [fromX, fromY, fromRadius] = LIMB[i], length = Math.hypot(x - fromX, y - fromY);
+    const piece = new THREE.CylinderGeometry(radius, fromRadius, length + 0.008, 5).scale(0.85, 1, 1.35).rotateZ(-Math.atan2(x - fromX, y - fromY)).translate((x + fromX) / 2, (y + fromY) / 2, 0);
+    return [side > 0 ? piece : piece.rotateX(Math.PI), i > 4 ? '#d8c9a3' : WOOD];
+  }),
+  [rod(0.024, 0.035, side * 0.3, 6).scale(1, 1, 1.25), LEATHER],
+];
+const gripParts = () => [[rod(0.023, 0.15), LEATHER], [rod(0.028, 0.016, 0.076), GOLD], [rod(0.028, 0.016, -0.076), GOLD]];
+export const makeBowGrip = () => assemble(4, gripParts());
+export const makeBowLimb = (side) => assemble(4, limbParts(side));
+export const makeBow = () => assemble(4, [...gripParts(), ...limbParts(1), ...limbParts(-1), [rod(0.004, 2 * BOW_STRING.y, 0, 3).translate(BOW_STRING.x, 0, 0), '#d9d2bd']]);
+
+// Dłoń łucznika zaciśnięta na czymś okrągłym o promieniu `radius`, w układzie kości dłoni: -Y w przód, +Z w górę, chwyt w FIST_GRIP.
+// Dłoń z modelu to jeden klocek, przez który łuk by przechodził. side: 1 lewa, -1 prawa (odbicie).
+export const FIST_GRIP = -0.04;
+export function makeFist(side, radius, color) {
+  const palm = FIST_GRIP + radius, R = radius + 0.0105, step = 1.06; // spód dłoni dotyka chwytu
+  const parts = [box(0.074, 0.036 - palm, 0.09, 0.003, (0.036 + palm) / 2, 0), box(0.064, 0.04, 0.076, 0, 0.042, 0)];
+  for (let finger = 0; finger < 4; finger++) {
+    const z = 0.0345 - finger * 0.023, out = finger === 1 || finger === 2 ? 0.0015 : -0.001;
+    for (let k = 0; k < 4; k++) {
+      const angle = -0.4 + k * step;
+      parts.push(box(0.0195, 2 * R * Math.tan(step / 2) * 1.08, 0.0205).translate(R + out, 0, 0).rotateZ(-angle).translate(0, FIST_GRIP, z));
+    }
+  }
+  const x = -(radius + 0.024);
+  parts.push(box(0.024, 0.05, 0.026, x + 0.004, -0.008, 0.026), box(0.02, 0.042, 0.022).rotateX(-0.25).translate(x, FIST_GRIP - 0.005, 0.036));
+  if (side < 0) for (const part of parts) { // odbicie odwraca ścianki, więc zamieniamy kolejność wierzchołków
+    part.scale(-1, 1, 1);
+    const { array } = part.index;
+    for (let i = 0; i < array.length; i += 3) [array[i], array[i + 1]] = [array[i + 1], array[i]];
+  }
+  return assemble(8, parts.map((part) => [part, color]));
+}
 
 // Grot w zerze, strzała leży wzdłuż Z i leci w stronę +Z.
 export const makeArrow = () => assemble(6, [
@@ -59,7 +91,7 @@ export const makeQuiver = () => assemble(7, [
   ]),
 ]);
 
-export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe, bow: () => makeBow(false) };
+export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe };
 
 // Ruchy broni jako tor prawej dłoni. Czas t jest na skali klipu Attack: 0,35 zamach, 0,47 trafienie, 0,85 koniec.
 // hand: dłoń względem klatki piersiowej (+Z przód, -X prawa strona), shaft: dokąd wskazuje grot albo ostrze,
@@ -71,10 +103,16 @@ const AXE_HOLD = [[-0.08, 0.06, 0.34], [-0.3, 0.9, 0.3], { twist: -0.15 }], CHOP
 const SPEAR_REST = [[-0.3, -0.1, 0.12], [0, 0.35, 0.95], {}];
 
 // Łucznik liczy ręce od policzka i celu, a nie z toru dłoni.
-// cheek: policzek względem kości głowy. carry i up: niesiony łuk względem klatki piersiowej i jego górny koniec.
+// cheek: osada strzały przy policzku względem kości głowy. rest: miejsce strzały na łuku (nad dłonią, z lewej strony majdanu).
+// carry: dłoń z niesionym łukiem względem klatki piersiowej, up i front: dokąd wskazuje jego górny koniec i grzbiet.
+// elbow: w którą stronę wypada łokieć niosącej ręki. cant: przechylenie łuku w strzale, stałe i dodatkowe przy patrzeniu w dół.
+// order: w jakiej części podnoszenia łuk się prostuje, ręka idzie do celu, a tułów staje bokiem. Dobrane tak, żeby łuk omijał ciało.
+// swing: ruch ręki w rytm kroków [w przód, w górę, pochylenie łuku]. bend: ugięcie ramion łuku przy pełnym napięciu (radiany).
 // letGo: dokąd cofa się prawa dłoń po puszczeniu cięciwy. quiver: miejsce i pochylenie kołczanu na klatce piersiowej.
 export const BOW_POSE = {
-  cheek: [-0.13, 0.1, 0.12], carry: [0.36, -0.16, 0.24], up: [0.05, 1, 0.22], letGo: [-0.1, 0, -0.2],
+  cheek: [-0.165, 0.1, 0.13], rest: [0.06, -0.03], carry: [0.5, -0.2, 0.22], up: [-0.08, 0.65, 0.76], front: [0.9, -0.6, 0.6], elbow: [0.9, -0.1, -0.5], cant: [0.06, 0.25],
+  order: { bow: [0, 0.4], arm: [0.3, 1], body: [0, 0.5] },
+  swing: [0.05, 0.012, 0.09], bend: 0.24, letGo: [-0.1, 0, -0.2],
   quiver: { at: [0.1, -0.2, -0.27], turn: [0.12, 0, 0.42] },
 };
 

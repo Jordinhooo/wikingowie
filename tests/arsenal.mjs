@@ -118,9 +118,10 @@ await runTest(5280, async ({ browser, url, check, watch }) => {
     const looks = await c.evaluate(() => {
       const { scene, viking, smith } = __game, people = scene.children.filter((o) => o.getObjectByName?.('handR') && o !== viking.root && o !== smith.root);
       const meshes = (o, bone) => o.getObjectByName(bone).children.filter((m) => m.isMesh && m.visible && m.name !== 'Helmet').length;
+      if (people.filter((o) => o.getObjectByName('handL').children.some((m) => m.isGroup && m.visible)).length !== 1) return 'łuk';
       return people.map((o) => `${meshes(o, 'handL')}/${meshes(o, 'handR')}`).sort().join();
     });
-    check('kto dołączy po zmianach, widzi właściwe bronie w dłoniach', seen === 'Anna:axe,Bruno:bow' && looks === '0/1,1/0', seen);
+    check('kto dołączy po zmianach, widzi właściwe bronie w dłoniach', seen === 'Anna:axe,Bruno:bow' && looks === '0/1,1/1', `${seen}, w dłoniach ${looks}`);
 
     await put(b, 0, -9, 0);
     const late = await strike(a, c, 'axe', true, false);

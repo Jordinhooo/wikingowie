@@ -118,17 +118,17 @@ export const WEAPONS = {
     },
   },
   bow: {
-    name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej i dalej leci strzała. Bez bloku.', ready: true, shield: false,
+    name: 'Łuk', text: 'Im dłużej napinasz, tym mocniej leci strzała. Opada, więc daleko mierz wyżej. Bez bloku.', ready: true, shield: false,
     // Zakresy: od najkrótszego do pełnego napięcia. duration: przerwa między strzałami. ranged: trafia strzała, nie ręka.
     shot: {
-      ranged: true, damage: [10, 25], speed: [45, 70], stamina: 10, windup: 0.3, fullDraw: 1, windupSpeed: 0.5, hitAt: 0.05, duration: 0.5,
+      ranged: true, damage: [10, 25], speed: [30, 50], stamina: 10, windup: 0.3, fullDraw: 1, windupSpeed: 0.5, hitAt: 0.05, duration: 0.5,
       push: 0.3, blockedDamage: 0, blockedStamina: 5,
     },
   },
 };
 
 export const ARROW = {
-  gravity: 6, // płaski tor: przy pełnym napięciu na 20 m opada o ok. 25 cm
+  gravity: 18, // przy pełnym napięciu opada pod kropkę 0,4 m na 10 m, 1,4 m na 20 m i 5,8 m na 40 m
   life: 5, // tyle sekund leci albo tkwi w ziemi, potem znika
   step: 0.1, // najdłuższy odcinek lotu między sprawdzeniami
   size: 1.5, // w locie większa niż na cięciwie, żeby było ją widać
@@ -136,6 +136,7 @@ export const ARROW = {
   bodyHeight: 1.9,
   chestHeight: 1.4, // stąd sprawdzamy, czy między łucznikiem a jego łukiem nie ma ściany
   aimRange: 90, // tak daleko szukamy punktu pod celownikiem
+  openRange: 40, // gdy pod kropką jest niebo: w tej odległości lot bez opadu przecina linię patrzenia (łuk jest obok kamery)
   max: 160, // w locie i wbitych w wyspę
   // Strzały w ciele gracza
   bodyTime: 60,
@@ -145,6 +146,7 @@ export const ARROW = {
   confirmTime: 1, // tyle czekamy, aż trafiony potwierdzi, że strzały nie zatrzymała tarcza
   waitTime: 0.35, // cudza strzała tyle czeka przy ciele na wiadomość o trafieniu, zanim poleci dalej
   maxTurn: 60 * DEGREES, // cel tuż przy łuku: strzała nie skręca mocniej niż tyle od kierunku patrzenia
+  blockedSlack: 1, // metry: o tyle dalej niż na prostej może ją zatrzymać ta sama przeszkoda
   blockedAngle: 1.5 * DEGREES, // znak X, gdy strzała utknie o tyle obok kropki, patrząc z kamery
 };
 
@@ -296,7 +298,7 @@ export const ANIMATION = {
   lieHeight: 0.2, // żeby leżące ciało nie zapadało się w ziemię
   blinkTime: 0.12,
   // Łucznik. Udziały kąta patrzenia, o jakie pochylają się kolejno: pas, klatka i głowa; skręt bokiem do celu.
-  bow: { lean: [0.3, 0.32], head: 0.85, twist: [-0.5, -0.8], hipTurn: -0.6 },
+  bow: { lean: [0.3, 0.32], head: 0.85, twist: [-0.5, -0.8], hipTurn: -0.6, raiseTime: 0.24, lowerTime: 0.34 }, // raiseTime i lowerTime: podnoszenie i opuszczanie łuku
   // Przewrót: zgięcie uda, łydki i tułowia w kłębku, wysokość środka ciała stojącego i zwiniętego
   roll: { thigh: -2.0, shin: 2.2, curl: 0.65, center: 0.8, low: 0.42,
     lift: [0, 0.07, 0.05, 0.05, 0.11, 0.34, 0.49, 0.52, 0.45, 0.26, 0.08, -0.07, -0.2, -0.22, -0.26, -0.26, -0.02, 0.32, 0.44, 0.26, 0.07],

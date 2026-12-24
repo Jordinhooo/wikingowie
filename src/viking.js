@@ -5,8 +5,8 @@ import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL } from './config.js';
 import { BODY_PARTS } from './combat.js';
 import { makeGait } from './gait.js';
-import { PLAYER_COLORS, markLook, recolor } from './lowpoly.js';
-import { BOW_POSE, BOW_STRING, WEAPON_MODELS, WEAPON_MOVES, makeArrow, makeQuiver } from './weapons.js';
+import { PLAYER_COLORS, SKIN_COLORS, markLook, recolor } from './lowpoly.js';
+import { BOW_POSE, BOW_STRING, FIST_GRIP, WEAPON_MODELS, WEAPON_MOVES, makeArrow, makeBowGrip, makeBowLimb, makeFist, makeQuiver } from './weapons.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
@@ -16,8 +16,18 @@ const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#4
 const IN_HAND = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0));
 const weaponGeometries = {};
 const weaponGeometry = (key) => (weaponGeometries[key] ??= WEAPON_MODELS[key]().applyMatrix4(IN_HAND));
-let nockedArrow = null, quiverModel = null;
 let model = null, layers = null;
+
+// Części łucznika są wspólne dla wszystkich graczy.
+const shared = {};
+const once = (key, make) => (shared[key] ??= make());
+
+// Trójkąty ciała bez dłoni: łucznik ma w ich miejscu pięści z palcami.
+const handlessIndex = (geometry, skeleton) => new THREE.BufferAttribute(once('handless', () => {
+  const { index, attributes: { skinIndex } } = geometry, ofHand = (i) => /^hand/.test(skeleton.bones[skinIndex.getX(index.getX(i))].name), kept = [];
+  for (let i = 0; i < index.count; i += 3) if (![i, i + 1, i + 2].every(ofHand)) kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+  return new Uint16Array(kept);
+}), 1); // atrybut jest osobny dla każdej kopii, bo znika razem z nią
 
 // Każdy klip dzielimy na nogi i resztę ciała, żeby dało się bić i blokować w biegu.
 export async function loadVikingModel() {
@@ -96,9 +106,19 @@ export function createViking(look) {
   function freeGeometries() {
     for (const [mesh, original] of originals) if (mesh.geometry !== original) mesh.geometry.dispose();
   }
+  let archer = false;
+  const fists = [1, -1].map(() => new THREE.Mesh(undefined, materials.values().next().value)); // lewa i prawa
+  for (const fist of fists) fist.castShadow = fist.receiveShadow = true;
   function setLook(next) {
+    look = next;
     freeGeometries();
-    for (const [mesh, original] of originals) mesh.geometry = recolor(original, mesh.name, PLAYER_COLORS[next.color].hex, next);
+    for (const [mesh, original] of originals) {
+      mesh.geometry = recolor(original, mesh.name, PLAYER_COLORS[look.color].hex, look);
+      if (archer && mesh.isSkinnedMesh) mesh.geometry.setIndex(handlessIndex(original, mesh.skeleton));
+    }
+    if (archer) fists.forEach((fist, i) => {
+      fist.geometry = once(`fist${i}-${look.skin}`, () => (i ? makeFist(-1, 0.008, SKIN_COLORS[look.skin].hex) : makeFist(1, 0.023, SKIN_COLORS[look.skin].hex)));
+    });
   }
   setLook(look);
 
@@ -147,22 +167,32 @@ export function createViking(look) {
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
   const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
   held.castShadow = held.receiveShadow = true;
-  // Cięciwa i strzała w układzie dłoni z łukiem.
-  const string = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.LineBasicMaterial({ color: '#efe9d6' }));
+  // Łuk trzyma środek pięści. W środku: majdan, dwa ramiona, cięciwa i strzała na niej.
+  const bow = new THREE.Group(), grip = new THREE.Mesh(undefined, held.material), limbs = [1, -1].map(() => new THREE.Mesh(undefined, held.material));
+  const string = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3)), new THREE.LineBasicMaterial({ color: '#efe9d6' }));
   const nocked = new THREE.Mesh(undefined, held.material), quiver = new THREE.Mesh(undefined, held.material);
   quiver.position.set(...BOW_POSE.quiver.at);
   quiver.rotation.set(...BOW_POSE.quiver.turn);
-  quiver.castShadow = quiver.receiveShadow = true;
+  for (const mesh of [grip, ...limbs, nocked, quiver]) mesh.castShadow = mesh.receiveShadow = true;
   string.frustumCulled = false;
-  function drawString(pull) {
-    const nock = BOW_STRING.x - pull, points = string.geometry.attributes.position;
-    [[BOW_STRING.x, BOW_STRING.y], [nock, 0], [BOW_STRING.x, -BOW_STRING.y]].forEach(([x, y], i) => points.setXYZ(i, ...point.set(x, y, 0).applyMatrix4(IN_HAND)));
+  bow.quaternion.setFromRotationMatrix(IN_HAND);
+  bow.position.y = FIST_GRIP;
+  bow.add(grip, ...limbs, string, nocked);
+  // pull: o ile metrów cofnięta jest cięciwa, share: ta sama wartość jako część pełnego napięcia
+  function drawString(pull, share) {
+    const angle = BOW_POSE.bend * share, points = string.geometry.attributes.position, [restY, restZ] = BOW_POSE.rest;
+    limbs.forEach((limb, i) => { limb.rotation.z = i ? -angle : angle; });
+    const endX = BOW_STRING.x * Math.cos(angle) - BOW_STRING.y * Math.sin(angle), endY = BOW_STRING.x * Math.sin(angle) + BOW_STRING.y * Math.cos(angle);
+    const nock = Math.min(endX, BOW_STRING.x - pull);
+    [[endX, endY], [nock, restY], [nock, -0.045], [endX, -endY]].forEach(([x, y], i) => points.setXYZ(i, x, y, 0)); // palce trzymają cięciwę pod strzałą
     points.needsUpdate = true;
-    nocked.position.set(nock + 0.72, 0.03, 0.02).applyMatrix4(IN_HAND);
+    arrowLine.set(-nock, 0, restZ).normalize(); // strzała leży na cięciwie i z boku majdanu
+    nocked.quaternion.setFromUnitVectors(point.set(1, 0, 0), arrowLine);
+    nocked.position.set(nock, restY, 0).addScaledVector(arrowLine, 0.72);
   }
-  const point = new THREE.Vector3();
+  const point = new THREE.Vector3(), arrowLine = new THREE.Vector3();
   const arms = { hand: new THREE.Vector3(), shaft: new THREE.Vector3(0, 0, 1), axis: new THREE.Vector3(1, 0, 0), gap: 0.2, twist: 0, lean: 0 };
-  let moves = null, drawn = 0; // drawn: jak daleko cofnięta jest cięciwa, 0-1
+  let moves = null, drawn = 0, raised = 0, shot = false; // drawn: jak daleko cofnięta jest cięciwa, raised: ile łuk jest podniesiony do strzału, 0-1
 
   function setArms(target, k) {
     for (const key of ['hand', 'shaft', 'axis']) {
@@ -173,22 +203,30 @@ export function createViking(look) {
   }
 
   function setWeapon(key) {
-    held.removeFromParent();
-    quiver.removeFromParent();
-    held.clear();
-    drawn = 0;
+    for (const part of [held, bow, quiver, ...fists]) part.removeFromParent();
+    drawn = raised = 0;
     hidden.clear();
     moves = WEAPON_MOVES[key] ?? null;
+    if (archer !== Boolean(moves?.bow)) {
+      archer = !archer;
+      setLook(look);
+    }
     if (!moves) return;
-    held.geometry = weaponGeometry(key);
-    (moves.bow ? handL : handR).add(held);
-    if (moves.bow) {
-      nocked.geometry = nockedArrow ??= makeArrow().applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2)); // wzdłuż przedramienia
-      held.add(string, nocked);
-      drawString(0);
-      quiver.geometry = quiverModel ??= makeQuiver();
+    if (archer) {
+      grip.geometry = once('grip', makeBowGrip);
+      limbs.forEach((limb, i) => { limb.geometry = once(`limb${i}`, () => makeBowLimb(i ? -1 : 1)); });
+      nocked.geometry = once('arrow', () => makeArrow().rotateY(Math.PI / 2));
+      nocked.visible = false;
+      quiver.geometry = once('quiver', makeQuiver);
+      drawString(0, 0);
+      handL.add(bow, fists[0]);
+      handR.add(fists[1]);
       chest.add(quiver);
-    } else setArms(moves.hold, 1);
+    } else {
+      held.geometry = weaponGeometry(key);
+      handR.add(held);
+      setArms(moves.hold, 1);
+    }
     for (const mesh of originals.keys()) if (mesh.name === 'Sword' || (moves.twoHanded && mesh.name === 'Shield')) hidden.add(mesh);
   }
 
@@ -254,58 +292,76 @@ export function createViking(look) {
     bone.quaternion.premultiply(turn.setFromAxisAngle(axis.copy(direction).applyQuaternion(rootTurn).applyQuaternion(parentTurn), angle));
   }
 
-  // Łucznik stoi bokiem i pochyla się za celem. Prawa dłoń cofa cięciwę do policzka, a łuk stoi na linii od policzka do celu,
-  // tak daleko, jak sięga wyprostowana lewa ręka. Bez celowania łuk jest niesiony pionowo przy lewym boku.
+  // Obraca dłoń: +Z wzdłuż `up`, -Y w stronę `front`.
+  function turnHand(hand, up, front, weight) {
+    across.crossVectors(up, front);
+    basis.makeBasis(across, point.copy(front).negate(), up);
+    hand.parent.getWorldQuaternion(parentTurn).invert();
+    hand.quaternion.slerp(wanted.setFromRotationMatrix(basis).premultiply(parentTurn), weight);
+    hand.updateMatrixWorld(true);
+  }
+
+  // Do strzału łucznik staje bokiem, prostuje lewą rękę w stronę celu i cofa cięciwę do policzka. Bez celowania niesie łuk
+  // w lekko ugiętej ręce, z dala od ciała i pochylony w przód. `aiming` płynnie przechodzi między tymi pozami.
   function poseArcher(dt, swing, pitch) {
-    const { lean: bend, head: nod, twist } = ANIMATION.bow, { windup, hit } = ANIMATION.attackClip;
-    const drawing = swing !== null && swing <= windup;
-    if (drawing) drawn = damp(drawn, swing / windup, 25, dt);
-    const letGo = swing !== null && !drawing ? clamp((swing - windup) / (hit - windup), 0, 1) : 0;
-    if (swing === null && strike === 0) drawn = 0;
+    const { lean: bend, head: nod, twist } = ANIMATION.bow, { windup, hit } = ANIMATION.attackClip, [restY] = BOW_POSE.rest;
+    const drawing = swing !== null && swing <= windup, { order } = BOW_POSE;
+    const aiming = smoothstep(raised, ...order.arm), turned = smoothstep(raised, ...order.body), upright = smoothstep(raised, ...order.bow);
+    if (swing !== null) shot = !drawing;
+    drawn = drawing ? damp(drawn, swing / windup, 25, dt) : shot ? 0 : damp(drawn, 0, 18, dt); // przerwane napinanie luzuje cięciwę powoli
+    const letGo = shot && swing !== null ? clamp((swing - windup) / (hit - windup), 0, 1) : 0;
 
     root.updateMatrixWorld(true);
     root.getWorldQuaternion(rootTurn);
     [spine, chest].forEach((bone, i) => {
-      turnBone(bone, UP, twist[i] * strike);
-      turnBone(bone, SIDE, pitch * bend[i] * strike);
+      turnBone(bone, UP, twist[i] * turned);
+      turnBone(bone, SIDE, pitch * bend[i] * aiming);
     });
     chest.getWorldQuaternion(parentTurn).invert();
-    head.quaternion.slerp(wanted.copy(rootTurn).multiply(turn.setFromAxisAngle(SIDE, pitch * nod)).premultiply(parentTurn), strike); // wzrok na celu
+    head.quaternion.slerp(wanted.copy(rootTurn).multiply(turn.setFromAxisAngle(SIDE, pitch * nod)).premultiply(parentTurn), aiming); // wzrok na celu
     root.updateMatrixWorld(true);
 
+    // Łuk: w strzale pionowo i grzbietem do celu, niesiony ukośnie. Ręka z łukiem kołysze się w rytm kroków.
+    const pace = clamp(shownSpeed / PLAYER.runSpeed, 0, 1), sway = Math.sin(phase * 2 * Math.PI) * pace, [ahead, up, tilt] = BOW_POSE.swing;
     line.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(rootTurn);
+    turn.setFromAxisAngle(SIDE, sway * tilt + 0.012 * Math.sin(time * 1.7));
+    const [cant, cantDown] = BOW_POSE.cant; // górny koniec w lewo, dolny odsuwa się od tułowia i nóg
+    shaft.set(...BOW_POSE.up).applyQuaternion(turn).normalize().lerp(point.set(cant + cantDown * Math.max(0, pitch), Math.cos(pitch), Math.sin(pitch)), upright).normalize().applyQuaternion(rootTurn);
+    edge.set(...BOW_POSE.front).applyQuaternion(turn).normalize().applyQuaternion(rootTurn).lerp(line, upright);
+    edge.addScaledVector(shaft, -edge.dot(shaft)).normalize();
+
+    // Strzała leży nad dłońmi, więc obie pięści są o tyle niżej niż linia od policzka do celu. Lewa ręka jest prawie prosta.
     cheek.set(...BOW_POSE.cheek);
-    head.localToWorld(cheek);
-    // Punkt na linii strzału w zasięgu prawie prostej lewej ręki
-    const arm = (forearmL.position.length() + handL.position.length() + 0.04) * 0.97;
+    head.localToWorld(cheek).addScaledVector(shaft, -restY);
+    const arm = (forearmL.position.length() + handL.position.length() - FIST_GRIP) * 0.985;
     from.setFromMatrixPosition(armL.matrixWorld);
     toward.subVectors(from, cheek);
     const along = toward.dot(line), aside = toward.lengthSq() - along * along;
     goal.copy(cheek).addScaledVector(line, along + Math.sqrt(Math.max(0.01, arm * arm - aside)));
-    carry.set(...BOW_POSE.carry).applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
-    goal.lerpVectors(carry, goal, strike);
-
-    // Łuk: grzbiet w stronę celu, ramiona pionowo
-    edge.set(0, 0, 1).applyQuaternion(rootTurn).lerp(line, strike).normalize();
-    shaft.set(...BOW_POSE.up).applyQuaternion(rootTurn).lerp(point.set(0, Math.cos(pitch), Math.sin(pitch)).applyQuaternion(rootTurn), strike);
-    shaft.addScaledVector(edge, -shaft.dot(edge)).normalize();
-    reach(armL, forearmL, handL, goal, point.set(0.8, -0.5, -0.2).applyQuaternion(rootTurn), lerp(0.85, 1, strike));
-    across.crossVectors(shaft, edge);
-    basis.makeBasis(across, point.copy(edge).negate(), shaft);
-    forearmL.getWorldQuaternion(parentTurn).invert();
-    handL.quaternion.copy(wanted.setFromRotationMatrix(basis).premultiply(parentTurn));
-    handL.updateMatrixWorld(true);
+    carry.set(...BOW_POSE.carry);
+    carry.z += sway * ahead;
+    carry.y += Math.abs(sway) * up;
+    carry.applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
+    // Ręka podnosi się po łuku wokół barku, więc łuk omija tułów.
+    const carryLength = carry.sub(from).length(), aimLength = goal.sub(from).length();
+    goal.normalize().multiplyScalar(aiming).addScaledVector(carry.normalize(), 1 - aiming).normalize().multiplyScalar(lerp(carryLength, aimLength, aiming)).add(from);
+    reach(armL, forearmL, handL, goal, point.set(...BOW_POSE.elbow).lerp(toward.set(0.45, -0.35, -0.2), aiming).applyQuaternion(rootTurn), 1);
+    turnHand(handL, shaft, edge, 1);
 
     // Prawa dłoń jedzie z cięciwą do policzka, a po strzale odskakuje do tyłu.
-    held.getWorldPosition(goal);
-    const rest = -BOW_STRING.x, full = Math.max(rest, point.subVectors(goal, cheek).dot(line));
-    const pull = lerp(rest, full, drawn);
-    nocked.visible = drawing;
-    drawString(drawing ? (pull - rest) * strike : 0);
-    if (strike === 0) return;
+    bow.getWorldPosition(goal);
+    const rest = -BOW_STRING.x, full = Math.max(rest, point.subVectors(goal, cheek).dot(line)), share = drawn * aiming;
+    const pull = lerp(rest, full, share);
+    nocked.visible = !shot && (drawing ? aiming > 0.7 : share > 0.05);
+    drawString(pull - rest, share);
+    if (aiming === 0) return;
     nockPoint.copy(goal).addScaledVector(line, -pull);
-    nockPoint.add(point.set(...BOW_POSE.letGo).applyQuaternion(rootTurn).multiplyScalar(letGo));
-    reach(armR, forearmR, handR, nockPoint, point.set(-0.9, 0.25, -0.5).applyQuaternion(rootTurn), strike);
+    if (letGo) nockPoint.copy(cheek).addScaledVector(point.set(...BOW_POSE.letGo).applyQuaternion(rootTurn), letGo);
+    reach(armR, forearmR, handR, nockPoint, point.set(-0.75, 0.2, -0.65).applyQuaternion(rootTurn), aiming);
+    // Palce obejmują cięciwę, a nadgarstek zostaje w linii z przedramieniem.
+    edge.setFromMatrixPosition(handR.matrixWorld).sub(point.setFromMatrixPosition(forearmR.matrixWorld));
+    edge.addScaledVector(shaft, -edge.dot(shaft)).normalize().lerp(line, 0.4).normalize();
+    turnHand(handR, shaft, edge, aiming);
   }
 
   // Miejsce, w którym strzała lecąca przez punkt `at` w kierunku `direction` wbija się w ciało: [numer kości, punkt, kierunek]
@@ -409,7 +465,7 @@ export function createViking(look) {
     bones,
     findSpot,
     // Gdzie teraz jest łuk w dłoni.
-    bowPosition: (out) => held.getWorldPosition(out),
+    bowPosition: (out) => bow.getWorldPosition(out),
     listeners,
     actions: lower,
     upperActions: upper,
@@ -440,6 +496,7 @@ export function createViking(look) {
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.speedBlend, dt);
       strike = approach(strike, swing === null || dead ? 0 : 1, blend);
+      raised = archer ? approach(raised, swing === null || dead || roll !== null ? 0 : 1, dt / (swing === null ? ANIMATION.bow.lowerTime : ANIMATION.bow.raiseTime)) : 0;
       guard = approach(guard, blocking && !dead ? 1 : 0, blend);
       dizzy = approach(dizzy, stunned && !dead ? 1 : 0, blend);
       const moving = Math.sqrt(clamp(shownSpeed / PLAYER.walkSpeed, 0, 1)); // wolniej niż chód: i krótsze, i rzadsze kroki
@@ -449,7 +506,7 @@ export function createViking(look) {
       // Przy cofaniu nogi idą od tyłu, przy ruchu bokiem biodra skręcają w stronę marszu.
       if (speed > 0.3) backwards = Math.abs(moveAngle) > ANIMATION.backwards[backwards ? 0 : 1];
       const legAngle = backwards ? moveAngle - Math.sign(moveAngle) * Math.PI : moveAngle;
-      const wantedTurn = speed > 0.3 && !dead ? clamp(legAngle, -ANIMATION.maxLegTurn, ANIMATION.maxLegTurn) : moves?.bow && !dead ? ANIMATION.bow.hipTurn * strike : 0;
+      const wantedTurn = speed > 0.3 && !dead ? clamp(legAngle, -ANIMATION.maxLegTurn, ANIMATION.maxLegTurn) : ANIMATION.bow.hipTurn * smoothstep(raised, ...BOW_POSE.order.body);
       legTurn = damp(legTurn, wantedTurn, 1 / ANIMATION.blendTime, dt);
 
       const stride = lerp(ANIMATION.walkStride * Math.max(0.2, moving), ANIMATION.runStride, running);
@@ -499,7 +556,7 @@ export function createViking(look) {
       if (tag) tag.sprite.visible = !dead && !(rolled?.tumble < 1);
       const shown = !isProtected || Math.floor(time / ANIMATION.blinkTime) % 2 === 0;
       for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh);
-      held.visible = quiver.visible = shown;
+      for (const part of [held, bow, quiver, ...fists]) part.visible = shown;
     },
   };
 }

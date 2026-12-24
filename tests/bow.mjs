@@ -1,7 +1,7 @@
 // Sprawdza łuk: siłę strzału, lot, blok, przeszkody i to, co widzą inni (?net=local).
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
 import { byPower, createFighter, drawPower, parseEvent } from '../src/combat.js';
-import { SMITHY, WEAPONS } from '../src/config.js';
+import { ARROW, SMITHY, WEAPONS } from '../src/config.js';
 import { runTest, shots } from './helpers.mjs';
 
 const near = (a, b, tolerance = 0.01) => Math.abs(a - b) <= tolerance;
@@ -26,7 +26,7 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     return null;
   };
   const quick = draw(0.05), half = draw(0.65), full = draw(1.02), long = draw(3);
-  check('napięcie 0,3-1 s: obrażenia 10-25, prędkość 45-70 m/s', near(quick.at, 0.3, 0.02) && quick.damage === 10 && near(quick.speed, 45, 0.5) && near(half.damage, 17.5, 1) && full.damage === 25 && near(full.speed, 70, 0.1) && long.damage === 25,
+  check('napięcie 0,3-1 s: obrażenia 10-25, prędkość 30-50 m/s', near(quick.at, 0.3, 0.02) && quick.damage === 10 && near(quick.speed, 30, 0.5) && near(half.damage, 17.5, 1) && full.damage === 25 && near(full.speed, 50, 0.1) && long.damage === 25,
     `kliknięcie ${quick.damage}, 0,65 s ${half.damage}, 1 s ${full.damage}, 3 s ${long.damage}`);
   check('10 staminy i 0,5 s przerwy', full.cost === 10 && full.busy === 'busy' && near(full.pause, 0.5, 0.03), `-${full.cost} staminy, przerwa ${full.pause.toFixed(2)} s`);
   archer.stamina = 100;
@@ -43,7 +43,7 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
   check('tarcza zatrzymuje strzałę od przodu', front.damage === 0 && front.blocked && weak.damage === 0 && !weak.broken && hitWith('sword', true, Math.PI).damage === 25 && hitWith('axe', true).damage === 12.5 && hitWith('sword', false).damage === 25,
     'nawet bez staminy, od tyłu 25, przez trzonek topora połowa');
   const good = { t: 'shot', n: 1, x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 50 }, inBody = [2, 0, 0.1, 0.1, 0, 0, -1], arrowHit = { t: 'hit', weapon: 'bow', arrow: 3, spot: inBody, to: 'x', heavy: false, dx: 0, dz: 1 };
-  check('błędne strzały są odrzucane', parseEvent(good) !== null && [{ ...good, vz: 200 }, { ...good, vz: 30 }, { ...good, n: -1 }, { ...good, x: NaN }, { ...good, y: '1' }, { t: 'hit', weapon: 'bow', to: 'x', heavy: false, dx: 0, dz: 1 },
+  check('błędne strzały są odrzucane', parseEvent(good) !== null && [{ ...good, vz: 200 }, { ...good, vz: 25 }, { ...good, n: -1 }, { ...good, x: NaN }, { ...good, y: '1' }, { t: 'hit', weapon: 'bow', to: 'x', heavy: false, dx: 0, dz: 1 },
     { t: 'hit', weapon: 'sword', arrow: 3, to: 'x', heavy: false, dx: 0, dz: 1 },
     { ...arrowHit, spot: undefined }, { ...arrowHit, spot: [99, 0, 0, 0, 0, 0, 1] }, { ...arrowHit, spot: [2, 9, 0, 0, 0, 0, 1] }, { ...arrowHit, spot: [2, 0, 0, 0, 0, 0, 0] }, { ...arrowHit, spot: 'abc' },
     { t: 'arrows', list: Array(31).fill({ key: 'a', spot: inBody, age: 1 }) }, { t: 'arrows', list: [{ key: 'a', spot: inBody, age: 900 }] }, { t: 'arrows', list: [null] }].every((e) => parseEvent(e) === null)
@@ -76,20 +76,21 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
   check('wybór łuku: celownik u siebie, łuk u drugiego gracza', await a.isVisible('#crosshair') && (await b.evaluate(() => __game.remotes.weaponOf(__game.remotes.positions()[0].id))) === 'bow' && await b.isHidden('#crosshair'));
 
   // Ustawia graczy i celownik Anny na klatkę piersiową Bruna, z poprawką na opadanie strzały przy tej sile.
-  const setUp = async (from, to, { block = false, turn = 0, power = 1 } = {}) => {
+  const setUp = async (from, to, { block = false, turn = 0, power = 1, correct = true } = {}) => {
+    const distance = Math.hypot(to[0] - from[0], to[1] - from[1]), drop = correct ? (ARROW.gravity * (distance / byPower(shot.speed, power)) ** 2) / 2 : 0;
     const yaw = Math.atan2(to[0] - from[0], to[1] - from[1]);
     await b.evaluate(([x, z, yaw, block]) => { const { player } = __game; player.blockHeld = block; player.fighter.health = player.fighter.stamina = 100; player.placeAt(x, z, yaw); }, [...to, yaw + Math.PI + turn, block]);
     await a.evaluate(([x, z, yaw]) => { const { player } = __game; player.cancelAttack(); player.fighter.stamina = 100; player.placeAt(x, z, yaw); __game.sound.log.length = 0; }, [...from, yaw]);
     await a.waitForTimeout(550);
-    await a.evaluate(([to]) => {
+    await a.evaluate(([to, drop]) => {
       const { player, world } = __game, { pos, view } = player, { heightAt } = world;
-      const y = heightAt(...to) + 1.1;
+      const y = heightAt(...to) + 1.1 + drop;
       for (let i = 0; i < 12; i++) { // środek ekranu to prosta przez punkt nad prawym ramieniem
         const px = pos.x - Math.cos(view.yaw) * 0.6, pz = pos.z + Math.sin(view.yaw) * 0.6;
         view.yaw = Math.atan2(to[0] - px, to[1] - pz);
         view.pitch = Math.atan2(pos.y + 1.75 - y, Math.hypot(to[0] - px, to[1] - pz));
       }
-    }, [to, power]);
+    }, [to, drop]);
     await a.waitForTimeout(60);
   };
   const fire = async (hold) => {
@@ -186,18 +187,29 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     out.cheek = cheek;
     out.fromBow = from.distanceTo(bow);
     out.speed = vel.length();
-    let t = 0;
-    while (Math.hypot(arrow.pos.x - from.x, arrow.pos.z - from.z) < 20 * Math.cos(Math.asin(vel.y / vel.length())) && t < 2) { arrows.update(1 / 240); t += 1 / 240; }
-    out.drop = from.y + vel.y * t - arrow.pos.y;
-    // Kąt, o jaki strzała rusza ponad kropkę, gdy cel jest 60 m dalej.
-    const far = shootAt(0, -38, 0, 0.02, 1.2).arrow, look = camera.getWorldDirection(new V());
-    out.above = (Math.asin(far.vel.y / far.vel.length()) - Math.asin(look.y)) * 57.3;
+    // Opad: o ile strzała jest niżej niż linia patrzenia przez kropkę, zmierzony na 10, 20 i 40 m od łuku, przy celu pod kropką
+    // (pierwsza liczba, sam tor) i gdy pod kropką jest niebo (druga, razem z odległością łuku od kamery).
+    out.drops = [10, 20, 40].map((d) => {
+      const { arrow } = shootAt(0, -20, 0, -0.35, 1.2), from = arrow.pos.clone(), vel = arrow.vel.clone(), eye = camera.position.clone(), look = camera.getWorldDirection(new V());
+      const flat = Math.hypot(vel.x, vel.z);
+      let last = from.clone();
+      const gone = () => Math.hypot(arrow.pos.x - from.x, arrow.pos.z - from.z), want = (d * flat) / vel.length();
+      while (gone() < want && !arrow.stuck) { last = arrow.pos.clone(); arrows.update(1 / 480); }
+      const k = (want - Math.hypot(last.x - from.x, last.z - from.z)) / (gone() - Math.hypot(last.x - from.x, last.z - from.z)), at = last.lerp(arrow.pos, k);
+      const along = ((at.x - eye.x) * look.x + (at.z - eye.z) * look.z) / (look.x ** 2 + look.z ** 2);
+      return [from.y + (vel.y * want) / flat - at.y, eye.y + look.y * along - at.y, Math.abs((at.x - eye.x) * look.z - (at.z - eye.z) * look.x) / Math.hypot(look.x, look.z)];
+    });
+    // Bez celu pod kropką strzała rusza w kierunku patrzenia.
+    const { arrow: free } = shootAt(0, -20, 0, -0.35, 1.2);
+    out.angle = free.vel.angleTo(camera.getWorldDirection(new V())) * 57.3;
     arrows.list.length = 0;
     __game.paused = false;
     return out;
   });
   check('strzała rusza z łuku, a dłoń jest przy policzku', flight.fromBow < 0.12 && flight.cheek < 0.1, `${(flight.fromBow * 100).toFixed(0)} cm od łuku, dłoń ${(flight.cheek * 100).toFixed(0)} cm od policzka`);
-  check('płaski tor', flight.speed > 69 && flight.drop > 0.1 && flight.drop < 0.5 && Math.abs(flight.above) < 6, `${flight.speed.toFixed(0)} m/s, na 20 m opada ${(flight.drop * 100).toFixed(0)} cm, na daleki cel łuk idzie o ${flight.above.toFixed(1)}° ponad kropkę`);
+  check('opad przy pełnym napięciu', near(flight.speed, 50, 0.2) && [0.36, 1.44, 5.76].every((want, i) => near(flight.drops[i][0], want, 0.04)) && flight.drops.every(([own, seen, side]) => Math.abs(seen - own) < 0.6 && side < 0.6),
+    [10, 20, 40].map((d, i) => `${d} m: ${flight.drops[i][0].toFixed(2)} m (pod kropką na tle nieba ${flight.drops[i][1].toFixed(2)} m, w bok ${flight.drops[i][2].toFixed(2)} m)`).join(', '));
+  check('bez celu pod kropką strzała rusza tam, gdzie patrzymy', flight.angle < 1.5, `${flight.angle.toFixed(1)}° różnicy`);
 
   // Bruno idzie w poprzek i stoi w różnych odległościach: kropka na nim oznacza trafienie.
   const hits = [], lanes = await a.evaluate(() => { // wolne pasy bez drzew i pagórków na linii strzału
@@ -223,7 +235,15 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     await a.waitForTimeout(1000);
     hits.push([distance, await health()]);
   }
-  check('kropka na graczu oznacza trafienie z 2, 6, 20 i 40 m', hits.every(([, h]) => h === 75), hits.map(([d, h]) => `${d} m: ${100 - h}`).join(', '));
+  check('celując nad przeciwnikiem o wielkość opadu, trafia się z 2, 6, 20 i 40 m', hits.every(([, h]) => h === 75), hits.map(([d, h]) => `${d} m: ${100 - h}`).join(', '));
+  const straight = [];
+  for (const [distance, from, to] of lanes) {
+    await setUp(from, to, { correct: false });
+    await fire(1100);
+    await a.waitForTimeout(1000);
+    straight.push([distance, await health()]);
+  }
+  check('kropka na piersi trafia z bliska, a z 20 i 40 m strzała spada przed celem', straight.map(([, h]) => h).join() === '75,75,100,100', straight.map(([d, h]) => `${d} m: ${100 - h}`).join(', '));
 
   const colors = await a.evaluate(async () => {
     const { player, remotes } = __game, out = {}, wait = () => new Promise((r) => setTimeout(r, 120)), red = () => document.querySelector('#crosshair').classList.contains('reaches');
@@ -274,10 +294,10 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
       for (let i = 0; i < 20 && !arrows.list.length; i++) player.update(1 / 60);
       const [arrow] = arrows.list;
       for (let i = 0; i < 250 && !arrow.stuck && !arrow.waiting; i++) arrows.update(1 / 60);
-      const end = arrow.pos.clone().project(view), x = ((end.x + 1) / 2) * innerWidth, y = ((1 - end.y) / 2) * innerHeight, off = Math.hypot(x - innerWidth / 2, y - innerHeight / 2);
+      const end = arrow.pos.clone().project(view), x = ((end.x + 1) / 2) * innerWidth, y = ((1 - end.y) / 2) * innerHeight;
       const before = out.wrong;
       if (shown) { out.seen++; if (Math.hypot(shown[0] - x, shown[1] - y) > 12) out.wrong++; }
-      else { out.open++; if (off > 25) out.wrong++; }
+      else { out.open++; if (Math.abs(x - innerWidth / 2) > 40 || y < innerHeight / 2 - 12) out.wrong++; } // opada, więc może być tylko niżej
       if (out.wrong > before) out.list.push(`${shift}: X ${shown || 'brak'}, strzała ${x.toFixed(0)},${y.toFixed(0)}, ${arrow.pos.distanceTo(view.position).toFixed(1)} m`);
     }
     player.cancelAttack();
@@ -285,7 +305,7 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     __game.paused = false;
     return out;
   });
-  check('X pokazuje przeszkodę przed łukiem, bez X strzała trafia w kropkę', blocked.seen > 5 && blocked.open > 5 && blocked.wrong === 0, `${blocked.seen} razy X, ${blocked.open} razy wolna droga, pomyłek ${blocked.wrong}, najdłuższa klatka ${blocked.cost.toFixed(1)} ms ${blocked.list.join('; ')}`);
+  check('X pokazuje przeszkodę przed łukiem, a bez X strzała leci w stronę kropki', blocked.seen > 5 && blocked.open > 5 && blocked.wrong === 0, `${blocked.seen} razy X, ${blocked.open} razy wolna droga, pomyłek ${blocked.wrong}, najdłuższa klatka ${blocked.cost.toFixed(1)} ms ${blocked.list.join('; ')}`);
 
   // ---------- przeszkody ----------
   const tree = await a.evaluate(() => {
@@ -353,10 +373,10 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
     const health = () => player.fighter.health, results = {};
     handleEvent(other.id, { ...hit, arrow: 777 });
     results.noShot = health();
-    handleEvent(other.id, { t: 'shot', n: 778, x: 30, y: 2, z: 30, vx: 0, vy: 0, vz: 70 });
+    handleEvent(other.id, { t: 'shot', n: 778, x: 30, y: 2, z: 30, vx: 0, vy: 0, vz: 50 });
     handleEvent(other.id, { ...hit, arrow: 778 });
     results.farShot = health();
-    handleEvent(other.id, { t: 'shot', n: 779, x: other.x, y: 2, z: other.z, vx: 0, vy: 0, vz: 70 });
+    handleEvent(other.id, { t: 'shot', n: 779, x: other.x, y: 2, z: other.z, vx: 0, vy: 0, vz: 50 });
     for (let i = 0; i < 5; i++) handleEvent(other.id, { ...hit, arrow: 779 });
     results.five = health();
     return results;
@@ -387,7 +407,7 @@ await runTest(5270, async ({ browser, url, check, watch }) => {
   const lateSees = await quills(late, bruno), own = await quills(b, bruno);
   check('kto dołączy później, widzi strzały w ciele', own.length > 0 && lateSees.length === own.length && lateSees.every((s) => own.some((o) => o.key === s.key && o.spot.join() === s.spot.join())), `${own.length}`);
   await late.screenshot({ path: `${shots}luk-jez.png` });
-  await b.evaluate(() => { const g = __game, [o] = g.remotes.positions(); g.player.fighter.health = 5; g.handleEvent(o.id, { t: 'shot', n: 900, x: o.x, y: 2, z: o.z, vx: 0, vy: 0, vz: 70 }); g.handleEvent(o.id, { t: 'hit', weapon: 'bow', to: g.session.selfId, arrow: 900, heavy: false, dx: 0, dz: 1, spot: [2, 0, 0.1, 0.1, 0, 0, -1] }); });
+  await b.evaluate(() => { const g = __game, [o] = g.remotes.positions(); g.player.fighter.health = 5; g.handleEvent(o.id, { t: 'shot', n: 900, x: o.x, y: 2, z: o.z, vx: 0, vy: 0, vz: 50 }); g.handleEvent(o.id, { t: 'hit', weapon: 'bow', to: g.session.selfId, arrow: 900, heavy: false, dx: 0, dz: 1, spot: [2, 0, 0.1, 0.1, 0, 0, -1] }); });
   await late.waitForTimeout(300);
   check('śmierć zabiera strzały u wszystkich', (await b.evaluate(() => __game.player.fighter.dead)) && (await Promise.all([a, b, late].map((page) => quills(page, bruno)))).every((list) => list.length === 0));
   check('kto dołączy później, widzi łuk', (await late.evaluate(() => __game.remotes.profiles().map((p) => `${p.name}:${p.weapon}`).sort().join())) === 'Anna:bow,Bruno:sword');
