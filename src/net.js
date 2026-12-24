@@ -41,12 +41,13 @@ function connectP2P(roomCode, h) {
     sendProfile: (d) => profile.send(d).catch(() => {}),
     sendState: (d) => state.send(d).catch(() => {}),
     sendEvent: (d) => event.send(d).catch(() => {}),
+    ping: (id) => room.ping(id), // ms w obie strony
     leave: () => room.leave(),
   };
 }
 
 function connectLocal(roomCode, h) {
-  const id = crypto.randomUUID(), known = new Set(), ch = new BroadcastChannel(APP_ID + roomCode);
+  const id = crypto.randomUUID(), known = new Set(), waiting = new Map(), ch = new BroadcastChannel(APP_ID + roomCode);
   let open = true;
   const post = (type, data, to) => { if (open) ch.postMessage({ from: id, to, type, data }); };
   ch.onmessage = ({ data: m }) => {
@@ -60,6 +61,11 @@ function connectLocal(roomCode, h) {
     if (m.type === 'profile') h.onProfile(m.from, m.data);
     if (m.type === 'state') h.onState(m.from, m.data);
     if (m.type === 'event') h.onEvent(m.from, m.data);
+    if (m.type === 'ping') post('pong', m.data, m.from);
+    if (m.type === 'pong') {
+      waiting.get(m.data)?.();
+      waiting.delete(m.data);
+    }
   };
   const leave = () => { post('bye'); open = false; ch.close(); };
   addEventListener('pagehide', leave, { once: true });
@@ -69,6 +75,11 @@ function connectLocal(roomCode, h) {
     sendProfile: (d) => post('profile', d),
     sendState: (d) => post('state', d),
     sendEvent: (d) => post('event', d),
+    ping: (to) => new Promise((done) => {
+      const key = crypto.randomUUID(), start = performance.now();
+      waiting.set(key, () => done(Math.round(performance.now() - start)));
+      post('ping', key, to);
+    }),
     leave,
   };
 }

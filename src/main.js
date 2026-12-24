@@ -4,15 +4,14 @@ import { advanceArrow, createArrows, touchesBody } from './arrows.js';
 import { aim, attackOf, byPower, drawPower, parseEvent } from './combat.js';
 import { ARROW, CAMERA, LIGHT, MENU_VIEW, NETWORK, SMITH, SPAWN, WEAPONS } from './config.js';
 import { createKeyGuard } from './keyguard.js';
-import { PLAYER_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, connect } from './net.js';
 import { createSmith } from './npc.js';
 import { createPlayer } from './player.js';
-import { createRemotes } from './remote.js';
+import { createRemotes, parseLook } from './remote.js';
 import { createSmithy } from './smithy.js';
 import { createSound } from './sound.js';
 import { createUI, keepMessage, takeMessage } from './ui.js';
-import { createViking, loadVikingModel } from './viking.js';
+import { createViking, loadTagFont, loadVikingModel } from './viking.js';
 import * as world from './world.js';
 
 const MAX_FRAME = 0.1; // najdłuższy krok symulacji
@@ -32,8 +31,8 @@ async function start() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 400);
   const island = world.createWorld(scene);
-  await loadVikingModel();
-  const viking = createViking(PLAYER_COLORS[0].hex);
+  await Promise.all([loadVikingModel(), loadTagFont()]);
+  const viking = createViking(parseLook(null));
   scene.add(viking.root);
 
   let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
@@ -92,9 +91,9 @@ async function start() {
   });
   viking.listeners.onMove = (kind, strength) => soundMove(kind, null, strength);
   const ui = createUI({
-    onProfile({ name, color }) {
-      viking.setColor(PLAYER_COLORS[color].hex);
-      viking.setName(name);
+    onProfile(profile) {
+      viking.setLook(profile);
+      viking.setName(profile.name);
     },
     onEnter: enter,
     onResume: resume,
@@ -110,9 +109,17 @@ async function start() {
     ui.setPlayers(session?.room ?? '', session ? [session.profile, ...remotes.profiles()] : []);
   }
 
-  function enter({ name, color, room }) {
+  // Mierzymy przez całą grę, a nie dopiero po otwarciu tabeli, żeby liczby były w niej od razu.
+  function measurePings(current) {
+    for (const { id } of remotes.scores()) {
+      const silent = new Promise((_, fail) => setTimeout(fail, NETWORK.pingTimeout));
+      Promise.race([current.net.ping(id), silent]).then((ms) => current.pings.set(id, ms), () => current.pings.delete(id));
+    }
+  }
+
+  function enter({ name, room, ...look }) {
     if (session) return;
-    const current = { room, profile: { name, color, weapon: player.fighter.weapon }, joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map(), arrowCount: 0, shots: new Map() };
+    const current = { room, profile: { name, ...parseLook(look), weapon: player.fighter.weapon }, pings: new Map(), joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map(), arrowCount: 0, shots: new Map() };
     // Spóźnione wiadomości z pokoju, z którego już wyszliśmy, są pomijane.
     const live = (handler) => (...args) => { if (session === current) handler(...args); };
     session = current;
@@ -143,6 +150,7 @@ async function start() {
       if (document.hidden) advance(performance.now(), HIDDEN_CATCH_UP); // ukryta karta nie rysuje, ale gra trwa
       current.net.sendState(player.snapshot());
     }, NETWORK.sendInterval);
+    current.pingTimer = setInterval(() => measurePings(current), NETWORK.pingInterval);
     player.spawn([]);
     viking.setName(''); // własna nazwa zasłaniałaby przeciwnika, widzą ją tylko inni
     helpUntil = performance.now() + HELP_MS;
@@ -154,9 +162,10 @@ async function start() {
   // do pokoju często się nie udaje. Dlatego każde wyjście wczytuje stronę od nowa (nazwa i kod zostają).
   async function leave(message = '') {
     if (!session) return;
-    const { net, timer } = session;
+    const { net, timer, pingTimer } = session;
     session = null;
     clearInterval(timer);
+    clearInterval(pingTimer);
     remotes.clear();
     player.setActive(false);
     if (document.pointerLockElement) document.exitPointerLock();
@@ -374,7 +383,7 @@ async function start() {
     ui.setWalking(playing && player.walking);
     ui.setDeath(session && fighter.dead ? { killer: session.killer, seconds: Math.ceil(fighter.deadLeft) } : null);
     ui.setScores(session && scoresHeld && !ui.menuOpen
-      ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores()] : null);
+      ? [{ ...session.profile, kills: fighter.kills, deaths: fighter.deaths, me: true }, ...remotes.scores().map((p) => ({ ...p, ping: session.pings.get(p.id) }))] : null);
   }
 
   // ---------- kowal ----------

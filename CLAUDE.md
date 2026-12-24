@@ -17,7 +17,7 @@ Rozmawiaj ze mną po polsku. Teksty w grze po polsku. Kod i nazwy zmiennych po a
 ## Co już jest gotowe i sprawdzone
 
 - `public/viking.glb`: postać gracza.
-- `src/lowpoly.js`: `recolor()`, `makePine()`, `makeOak()`, `makeRock()`, `rng()`, `lowPolyMaterial()`, `PLAYER_COLORS`.
+- `src/lowpoly.js`: `recolor()`, `markLook()`, `makePine()`, `makeOak()`, `makeRock()`, `rng()`, `lowPolyMaterial()`, `PLAYER_COLORS`, `HAIR_COLORS`, `SKIN_COLORS`.
 - `src/net.js`: `connect(roomCode, handlers)`. Z `?net=local` działa między kartami jednej przeglądarki, bez internetu.
 
 Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy jest konkretny powód.
@@ -34,7 +34,8 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Wysokość ok. 1,87 m, stopy na y=0, przód patrzy w +Z, 2116 trójkątów, bez tekstur (kolory na wierzchołkach).
 - Meshe: `Body` (ze szkieletem), `Helmet`, `Shield` (lewa ręka), `Sword` (prawa ręka).
 - Klonuj przez `SkeletonUtils.clone`, zwykłe `.clone()` psuje szkielet.
-- Kolor gracza: dla każdego mesha `mesh.geometry = recolor(mesh.geometry, mesh.name, hex)`. Zmienia tunikę i pola tarczy.
+- Kolor gracza: dla każdego mesha `mesh.geometry = recolor(mesh.geometry, mesh.name, hex, { hair, skin })`. Zmienia tunikę, pola tarczy, włosy z brodą i skórę.
+- Pas, buty i futro mają odcień włosów i skóry, więc `markLook()` rozpoznaje włosy i skórę po bryłach modelu i ich kościach, a nie po samym kolorze.
 - Animacje: `Idle` 2,4 s, `Walk` 1,0 s, `Run` 0,64 s, `Attack` 0,85 s, `Block` 1,6 s (pętla).
 - `Attack`: zamach do 0,35 s, trafienie w 0,47 s, powrót do 0,85 s.
 - Nie ma animacji zamachu na przytrzymanie, skoku, przewrotu, trafienia ani śmierci. Są zrobione kodem:
@@ -78,9 +79,12 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Menu
 
-- Pole nazwy (1-16 znaków, polskie litery działają), 8 kolorów z `PLAYER_COLORS`, obracający się podgląd wikinga w wybranym kolorze.
+- Pole nazwy (1-16 znaków, polskie litery działają), 8 kolorów z `PLAYER_COLORS`, 6 kolorów włosów z brodą, 5 kolorów skóry i obracający się podgląd wikinga.
+- Czcionka w całej grze, także nad głowami, to `public/fonts/runy.woff2` (Caesar Dressing na licencji OFL z dorobionymi polskimi literami i czytelniejszą ósemką,
+  dlatego pod inną nazwą). Ma tylko jedną grubość. Kod gry i link są zwykłą czcionką, żeby dało się je przepisać co do znaku.
+  Napisy na canvasie wymagają wcześniejszego `loadTagFont()`.
 - „Stwórz grę” losuje kod z 5 znaków i pokazuje link `?room=KOD` z przyciskiem „Kopiuj link”. Link otwiera menu z wpisanym kodem.
-- Nazwę i kolor zapamiętaj w `localStorage` (w try/catch).
+- Nazwę i kolory zapamiętaj w `localStorage` (w try/catch).
 - Dwie osoby mogą mieć ten sam kolor.
 - Nazwa i pasek życia wiszą nad innymi graczami i zawsze są zwrócone do kamery. Własne życie i stamina są na dole ekranu. Nazwy od innych graczy przycinaj do 16 znaków
   i wstawiaj przez `textContent` albo canvas, nigdy przez `innerHTML`.
@@ -98,7 +102,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
-- Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników. F przy Smiðrze: wybór broni.
+- Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników z pingiem. F przy Smiðrze: wybór broni.
 - Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta. Cel to pierwszy punkt na promieniu z kamery przez kropkę (`aimPoint()` w `main.js`).
   Ciosy też celują w ten punkt, a nie prosto przed postać. Kropka robi się czerwona, gdy cios bronią białą dosięgnie przeciwnika.
 - Kamera patrzy od -85° do +85°. Nie wchodzi pod ziemię ani w ściany, tylko przybliża się do postaci.
@@ -201,7 +205,8 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Błędy z `onError` pokazuj po polsku: `room-full`, `relay-failed`, `peer-connect-failed`.
 - Gdy sieci graczy nie pozwalają połączyć się wprost, dane idą przez serwer TURN (konto ExpressTURN, dane w `net.js`).
 - Wyjście z pokoju wczytuje stronę od nowa: Trystero nadaje identyfikator raz na wczytanie, a powrót ze starym często się nie udaje.
-- Profil to `{ name, color, weapon }`. Po zmianie broni wyślij go przez `sendProfile`, a dołączający później dostają aktualny z `getProfile`.
+- Ping mierzy `net.ping(id)` (w sieci `room.ping()`) co `NETWORK.pingInterval`. W tabeli przy sobie jest kreska, a „?”, gdy gracz nie odpowiada.
+- Profil to `{ name, color, hair, skin, weapon }`. Brakujące i błędne kolory zamienia na domyślne `parseLook()`. Po zmianie broni wyślij go przez `sendProfile`, a dołączający później dostają aktualny z `getProfile`.
 - Gracze ze starą i nową wersją gry mogą się nie zobaczyć, więc po publikacji wszyscy odświeżają stronę.
 
 ## Jak sprawdzać swoją pracę

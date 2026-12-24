@@ -202,6 +202,8 @@ export const NETWORK = {
   poseGrace: 400, // ms po zdarzeniu ciosu, w których spóźnione stany nie zmieniają zamachu
   recoilWindow: 1500, // ms od naszego trafienia, w których blok jeszcze nas odrzuca
   killWindow: 3000, // ms od naszego trafienia, w których śmierć liczy się jako nasze zabójstwo
+  pingInterval: 2000, // ms, jak często mierzymy ping do innych graczy
+  pingTimeout: 1900, // ms, po tylu bez odpowiedzi w tabeli jest „?”
   profileWait: 1000, // ms, potem gracz bez profilu pojawia się jako „Wiking”
 };
 

@@ -1,7 +1,7 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
 import { PLAYER, WEAPONS } from './config.js';
-import { PLAYER_COLORS } from './lowpoly.js';
-import { cleanName } from './remote.js';
+import { HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
+import { cleanName, parseLook } from './remote.js';
 
 const $ = (selector) => document.querySelector(selector);
 const STORAGE_KEY = 'wikingowie', MESSAGE_KEY = 'wikingowie-komunikat';
@@ -21,10 +21,10 @@ function inviteLink(room) {
 
 function loadProfile() {
   try {
-    const { name, color } = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
-    return { name: cleanName(name), color: Number.isInteger(color) && PLAYER_COLORS[color] ? color : 0 };
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return { name: cleanName(saved?.name), look: parseLook(saved) };
   } catch {
-    return { name: '', color: 0 };
+    return { name: '', look: parseLook(null) };
   }
 }
 
@@ -47,14 +47,15 @@ export function takeMessage() {
   }
 }
 
-// actions: { onProfile({ name, color }), onEnter({ name, color, room }), onResume(), onLeave(), onVolume(volume, muted), onWeapon(key), onCloseWeapons() }
+// actions: { onProfile({ name, color, hair, skin }), onEnter({ name, color, hair, skin, room }), onResume(), onLeave(), onVolume(volume, muted), onWeapon(key), onCloseWeapons() }
 export function createUI(actions, { volume, muted }) {
   const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
-  let { name: savedName, color } = loadProfile(), createdRoom = '', shownScores = '';
+  const { name: savedName, look } = loadProfile();
+  let createdRoom = '', shownScores = '';
   nameInput.value = savedName;
 
-  const profile = () => ({ name: cleanName(nameInput.value), color });
+  const profile = () => ({ name: cleanName(nameInput.value), ...look });
   const previewProfile = () => actions.onProfile(profile());
 
   for (const box of document.querySelectorAll('.invite')) {
@@ -81,21 +82,24 @@ export function createUI(actions, { volume, muted }) {
     }
   };
 
-  PLAYER_COLORS.forEach(({ name, hex }, i) => {
-    const label = document.createElement('label'), input = document.createElement('input'), dot = document.createElement('span');
-    Object.assign(input, { type: 'radio', name: 'color', value: i, checked: i === color });
-    input.setAttribute('aria-label', name);
-    label.title = name;
-    dot.style.background = hex;
-    input.addEventListener('change', () => {
-      color = i;
-      $('#color-name').textContent = name;
-      previewProfile();
+  for (const [key, list] of Object.entries({ color: PLAYER_COLORS, hair: HAIR_COLORS, skin: SKIN_COLORS })) {
+    const shownName = $(`#${key}-name`);
+    list.forEach(({ name, hex }, i) => {
+      const label = document.createElement('label'), input = document.createElement('input'), dot = document.createElement('span');
+      Object.assign(input, { type: 'radio', name: key, value: i, checked: i === look[key] });
+      input.setAttribute('aria-label', name);
+      label.title = name;
+      dot.style.background = hex;
+      input.addEventListener('change', () => {
+        look[key] = i;
+        shownName.textContent = name;
+        previewProfile();
+      });
+      label.append(input, dot);
+      $(`#${key}s`).append(label);
     });
-    label.append(input, dot);
-    $('#colors').append(label);
-  });
-  $('#color-name').textContent = PLAYER_COLORS[color].name;
+    shownName.textContent = list[look[key]].name;
+  }
 
   const volumeInput = $('#volume'), mutedInput = $('#muted');
   volumeInput.value = Math.round(volume * 100);
@@ -289,7 +293,7 @@ export function createUI(actions, { volume, muted }) {
       $('#death-by').textContent = `Zabija Cię: ${death.killer}`;
       $('#death-time').textContent = text;
     },
-    // rows: [{ name, color, kills, deaths, me }] albo null
+    // rows: [{ name, color, kills, deaths, ping, me }] albo null. Bez `ping` gracz nie odpowiada.
     setScores(rows) {
       $('#scores').hidden = !rows;
       if (!rows) return void (shownScores = '');
@@ -301,7 +305,7 @@ export function createUI(actions, { volume, muted }) {
         const row = document.createElement('tr'), name = document.createElement('td'), dot = document.createElement('i');
         dot.style.background = PLAYER_COLORS[p.color].hex;
         name.append(dot, p.name);
-        row.append(name, ...[p.kills, p.deaths].map((value) => {
+        row.append(name, ...[p.kills, p.deaths, p.me ? '–' : p.ping === undefined ? '?' : `${p.ping} ms`].map((value) => {
           const cell = document.createElement('td');
           cell.textContent = value;
           return cell;

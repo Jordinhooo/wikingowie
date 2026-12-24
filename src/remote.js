@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
 import { CAMERA, JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
-import { PLAYER_COLORS } from './lowpoly.js';
+import { DEFAULT_LOOK, HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
 import { heightAt, smoothHeightAt, supportAt } from './world.js';
@@ -18,9 +18,17 @@ export function cleanName(value) {
   return [...text].slice(0, 16).join('').trim();
 }
 
+const pick = (list, value, fallback) => (Number.isInteger(value) && list[value] ? value : fallback);
+
+// Kolory z sieci albo z pamięci przeglądarki. Zamiast błędnych i brakujących są domyślne.
+export const parseLook = (data) => ({
+  color: pick(PLAYER_COLORS, data?.color, 0),
+  hair: pick(HAIR_COLORS, data?.hair, DEFAULT_LOOK.hair),
+  skin: pick(SKIN_COLORS, data?.skin, DEFAULT_LOOK.skin),
+});
+
 export function parseProfile(data) {
-  const color = Number.isInteger(data?.color) && PLAYER_COLORS[data.color] ? data.color : 0;
-  return { name: cleanName(data?.name) || 'Wiking', color, weapon: isWeapon(data?.weapon) ? data.weapon : 'sword' };
+  return { name: cleanName(data?.name) || 'Wiking', ...parseLook(data), weapon: isWeapon(data?.weapon) ? data.weapon : 'sword' };
 }
 
 // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] albo null, gdy cokolwiek się nie zgadza.
@@ -49,13 +57,13 @@ export function createRemotes(scene, events) {
   const profileOf = (p) => p?.profile ?? parseProfile(null);
 
   function appear(p) {
-    const { name, color, weapon } = profileOf(p);
-    p.viking = createViking(PLAYER_COLORS[color].hex);
+    const profile = profileOf(p), { name, weapon } = profile;
+    p.viking = createViking(profile);
     p.viking.setWeapon(weapon);
     p.viking.setName(name);
     p.viking.listeners.onMove = (kind, strength) => events.onMove(kind, p.viking.root.position, strength);
     scene.add(p.viking.root);
-    events.onAppear({ name, color });
+    events.onAppear(profile);
     events.onChange();
   }
 
@@ -149,7 +157,7 @@ export function createRemotes(scene, events) {
       const p = entry(id);
       p.profile = parseProfile(data);
       if (!p.viking) return;
-      p.viking.setColor(PLAYER_COLORS[p.profile.color].hex);
+      p.viking.setLook(p.profile);
       p.viking.setName(p.profile.name);
       p.viking.setWeapon(p.profile.weapon);
       p.swing = null;
@@ -201,7 +209,7 @@ export function createRemotes(scene, events) {
     latest: (id) => players.get(id)?.states.at(-1) ?? null,
     scores: () => visible().map((p) => {
       const { kills = 0, deaths = 0 } = p.states.at(-1) ?? {};
-      return { ...profileOf(p), kills, deaths };
+      return { ...profileOf(p), id: p.id, kills, deaths };
     }),
 
     clear() {

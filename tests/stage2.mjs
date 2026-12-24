@@ -29,8 +29,34 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await anna.fill('#name', 'Żółć Łukasz');
   check('komunikat znika przy pisaniu', await anna.isHidden('#home-error'));
   await anna.click('#colors label:nth-child(2)');
+  await anna.click('#hairs label:nth-child(5)');
+  await anna.click('#skins label:nth-child(4)');
   await anna.waitForTimeout(300);
   await shot(anna, 'menu-start');
+  const chosen = await anna.evaluate(async () => {
+    const { HAIR_COLORS, SKIN_COLORS } = await import('/src/lowpoly.js'), { createViking } = await import('/src/viking.js');
+    // Które wierzchołki zmienia wybór: włosy tylko na głowie, skóra tylko na głowie, szyi i dłoniach.
+    const plain = createViking({ color: 0, hair: 0, skin: 1 }).root.getObjectByName('Body'), a = plain.geometry.attributes;
+    const changed = (look) => {
+      const now = createViking({ color: 0, hair: 0, skin: 1, ...look }).root.getObjectByName('Body').geometry.attributes.color, bones = {};
+      for (let i = 0; i < now.count; i++) if (now.getX(i) !== a.color.getX(i) || now.getZ(i) !== a.color.getZ(i)) {
+        const bone = plain.skeleton.bones[a.skinIndex.getX(i)].name;
+        bones[bone] = (bones[bone] ?? 0) + 1;
+      }
+      return Object.keys(bones).sort().join();
+    };
+    // Znak, którego nie ma w czcionce, bierze szerokość z zapasowej, więc przy dwóch zapasowych wychodzą różne liczby.
+    const ctx = document.createElement('canvas').getContext('2d'), wide = (char, spare) => { ctx.font = `100px Runy, ${spare}`; return ctx.measureText(char).width; };
+    const missing = [...'AĄBCĆDEĘFGHIJKLŁMNŃOÓPQRSŚTUVWXYZŹŻaąbcćdeęfghijklłmnńoópqrsśtuvwxyzźżðÐ0123456789.,:;!?()/+-–„”%'].filter((c) => wide(c, 'monospace') !== wide(c, 'serif'));
+    return {
+      hair: HAIR_COLORS.length, skin: SKIN_COLORS.length, names: ['#hair-name', '#skin-name'].map((s) => document.querySelector(s).textContent).join(),
+      hairOn: [1, 2, 3, 4, 5].map((hair) => changed({ hair })), skinOn: [0, 2, 3, 4].map((skin) => changed({ skin })),
+      font: document.fonts.check('16px Runy', 'ą') && [...document.fonts].some((f) => f.family === 'Runy' && f.status === 'loaded'), missing: missing.join(''),
+    };
+  });
+  check('6 kolorów włosów i 5 skóry', chosen.hair === 6 && chosen.skin === 5 && chosen.names === 'Czarne,Brązowa', chosen.names);
+  check('włosy zmieniają tylko głowę, a skóra głowę, szyję i dłonie', chosen.hairOn.every((b) => b === 'head') && chosen.skinOn.every((b) => b === 'chest,handL,handR,head'), `${chosen.hairOn[0]} | ${chosen.skinOn[0]}`);
+  check('czcionka jest wczytana i ma wszystkie polskie znaki', chosen.font && !chosen.missing, chosen.missing ? `brakuje: ${chosen.missing}` : 'żadnego nie brakuje');
   await anna.click('#join');
   check('pusty kod: komunikat', (await anna.textContent('#home-error')).includes('Wpisz kod'), await anna.textContent('#home-error'));
   await anna.click('#create');
@@ -48,6 +74,9 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   const bob = await open(context, link);
   const invited = await bob.evaluate(() => ({ code: document.querySelector('#code').value, primary: document.querySelector('#join').classList.contains('primary'), name: document.querySelector('#name').value }));
   check('link otwiera menu z wpisanym kodem', invited.code === code && invited.primary, `kod ${invited.code}, zapamiętana nazwa: ${invited.name}`);
+  check('włosy i skóra zapamiętane', await bob.isChecked('#hairs label:nth-child(5) input') && await bob.isChecked('#skins label:nth-child(4) input'));
+  await bob.click('#hairs label:nth-child(2)');
+  await bob.click('#skins label:nth-child(1)');
   await bob.fill('#name', 'Ewa');
   await bob.click('#colors label:nth-child(4)');
   await bob.waitForTimeout(300);
@@ -59,6 +88,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await anna.waitForTimeout(300);
   const names = [await anna.evaluate(() => __game.remotes.profiles()[0]), await bob.evaluate(() => __game.remotes.profiles()[0])];
   check('nazwy i kolory się zgadzają', names[0].name === 'Ewa' && names[0].color === 3 && names[1].name === 'Żółć Łukasz' && names[1].color === 1, JSON.stringify(names));
+  check('włosy i skórę widzą inni', names[0].hair === 1 && names[0].skin === 0 && names[1].hair === 4 && names[1].skin === 3);
   const where = (page) => page.evaluate(() => ({ x: __game.player.pos.x, z: __game.player.pos.z }));
   const gap = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   const start = [await where(anna), await where(bob)];
@@ -179,10 +209,10 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
       const bad = [null, undefined, 5, 'tekst', {}, [], good.slice(1), [...good, 1], change(0, NaN), change(1, Infinity), change(0, '1'),
         change(0, 500), change(3, 9999), change(6, -5), change(6, 1e9), change(2, null), change(5, 7), change(10, -1), change(10, 50), change(11, 3), { length: 12 }];
       bad.forEach((data, i) => remotes.receive(`zly${i}`, data));
-      [null, 7, 'x', { name: 5, color: 'red' }, { name: {}, color: -1 }].forEach((p, i) => remotes.setProfile(`zly${i}`, p));
+      [null, 7, 'x', { name: 5, color: 'red' }, { name: {}, color: -1, hair: 99, skin: '1' }].forEach((p, i) => remotes.setProfile(`zly${i}`, p));
       await frame();
       const ghosts = remotes.positions().length;
-      remotes.setProfile('haker', { name: '<img src=x onerror=alert(1)>\u202e\u0000 bardzo długa nazwa', color: 99 });
+      remotes.setProfile('haker', { name: '<img src=x onerror=alert(1)>\u202e\u0000 bardzo długa nazwa', color: 99, hair: -3, skin: 1.5 });
       remotes.receive('haker', good);
       await frame();
       const [profile] = remotes.profiles();
@@ -194,7 +224,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
       return { ghosts, profile, html, crowd: remotes.positions().length, broken };
     });
     check('złe dane z sieci są odrzucane', result.ghosts === 0 && !result.broken, 'żadna błędna wiadomość nie stworzyła postaci');
-    check('nazwa z sieci jest przycięta i nie działa jak HTML', [...result.profile.name].length <= 16 && result.html === 0 && result.profile.color === 0, result.profile.name);
+    check('nazwa z sieci jest przycięta i nie działa jak HTML', [...result.profile.name].length <= 16 && result.html === 0 && result.profile.color === 0 && result.profile.hair === 0 && result.profile.skin === 1, result.profile.name);
     check('najwyżej 7 innych graczy', result.crowd === 7, String(result.crowd));
   };
 

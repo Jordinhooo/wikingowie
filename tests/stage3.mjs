@@ -457,6 +457,14 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   await a.keyboard.up('Tab');
   await a.waitForTimeout(100);
   check('Tab pokazuje wyniki', table.includes('Anna 1 0') && table.includes('Bruno 0 1') && await a.isHidden('#scores'), table);
+  check('ping: kreska przy sobie, ms przy innych', /Anna 1 0 –/.test(table) && /Bruno 0 1 \d+ ms/.test(table), table);
+  await a.evaluate(() => { __game.session.realPing = __game.session.net.ping; __game.session.net.ping = () => new Promise(() => {}); });
+  await a.keyboard.down('Tab');
+  const silent = await a.waitForFunction(() => /Bruno\s+0\s+1\s+\?/.test(document.querySelector('#scores').innerText), null, { timeout: 5000 }).then(() => true, () => false);
+  await a.evaluate(() => { __game.session.net.ping = __game.session.realPing; });
+  const again = await a.waitForFunction(() => /Bruno\s+0\s+1\s+\d+ ms/.test(document.querySelector('#scores').innerText), null, { timeout: 3000 }).then(() => true, () => false);
+  await a.keyboard.up('Tab');
+  check('bez odpowiedzi jest „?”, a potem ping wraca', silent && again);
   check('komunikat o śmierci', (await b.innerText('#death')).includes('Zabija Cię: Anna'), (await b.innerText('#death')).replace(/\s+/g, ' '));
   await b.waitForFunction(() => !__game.player.fighter.dead, null, { timeout: 5000 });
   await b.waitForTimeout(250);

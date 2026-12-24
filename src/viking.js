@@ -5,7 +5,7 @@ import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL } from './config.js';
 import { BODY_PARTS } from './combat.js';
 import { makeGait } from './gait.js';
-import { recolor } from './lowpoly.js';
+import { PLAYER_COLORS, markLook, recolor } from './lowpoly.js';
 import { BOW_POSE, BOW_STRING, WEAPON_MODELS, WEAPON_MOVES, makeArrow, makeQuiver } from './weapons.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
@@ -23,6 +23,7 @@ let model = null, layers = null;
 export async function loadVikingModel() {
   if (model) return;
   model = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}viking.glb`);
+  markLook(model.scene.getObjectByName('Body'));
   layers = { lower: {}, upper: {} };
   for (const clip of model.animations) {
     const { name, duration, tracks } = clip, key = name.toLowerCase();
@@ -34,7 +35,7 @@ export async function loadVikingModel() {
 // Kopia modelu dla postaci niezależnych.
 export const cloneModel = () => ({ root: cloneWithSkeleton(model.scene), animations: model.animations });
 
-const TAG_FONT = '700 46px system-ui, "Segoe UI", sans-serif', NAME_ROW = 66, BAR_ROW = 24, BAR_WIDTH = 190;
+const TAG_FONT = '50px Runy, system-ui, "Segoe UI", sans-serif', NAME_ROW = 66, BAR_ROW = 24, BAR_WIDTH = 190;
 
 // Sprite zawsze jest zwrócony do kamery. health: 0-1 albo null, gdy paska ma nie być.
 export function makeTag(name) {
@@ -76,7 +77,11 @@ export function makeTag(name) {
   };
 }
 
-export function createViking(teamHex) {
+// Canvas nie czeka na czcionkę, więc trzeba ją wczytać przed pierwszym napisem. Bez niej zostaje zwykła.
+export const loadTagFont = () => document.fonts.load(TAG_FONT, 'Aą').catch(() => {});
+
+// look: { color, hair, skin }, numery z list kolorów w lowpoly.js
+export function createViking(look) {
   const root = cloneWithSkeleton(model.scene), originals = new Map(), materials = new Map();
   root.rotation.order = 'YXZ'; // najpierw obrót w bok, potem upadek na plecy
   root.traverse((o) => {
@@ -91,11 +96,11 @@ export function createViking(teamHex) {
   function freeGeometries() {
     for (const [mesh, original] of originals) if (mesh.geometry !== original) mesh.geometry.dispose();
   }
-  function setColor(hex) {
+  function setLook(next) {
     freeGeometries();
-    for (const [mesh, original] of originals) mesh.geometry = recolor(original, mesh.name, hex);
+    for (const [mesh, original] of originals) mesh.geometry = recolor(original, mesh.name, PLAYER_COLORS[next.color].hex, next);
   }
-  setColor(teamHex);
+  setLook(look);
 
   // ---------- nazwa i pasek życia ----------
 
@@ -408,7 +413,7 @@ export function createViking(teamHex) {
     listeners,
     actions: lower,
     upperActions: upper,
-    setColor,
+    setLook,
     setName,
     setWeapon,
     setHealth,

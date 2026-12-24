@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Wikingowie</title>
     <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/runy.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -22,7 +23,15 @@
 
         <fieldset>
           <legend>Kolor: <span id="color-name"></span></legend>
-          <div id="colors"></div>
+          <div id="colors" class="swatches"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Włosy i broda: <span id="hair-name"></span></legend>
+          <div id="hairs" class="swatches"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Skóra: <span id="skin-name"></span></legend>
+          <div id="skins" class="swatches"></div>
         </fieldset>
 
         <div id="actions">
@@ -112,7 +121,7 @@
     </div>
     <div id="scores" hidden>
       <table>
-        <thead><tr><th>Gracz</th><th>Zabójstwa</th><th>Śmierci</th></tr></thead>
+        <thead><tr><th>Gracz</th><th>Zabójstwa</th><th>Śmierci</th><th>Ping</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

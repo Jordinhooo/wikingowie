@@ -65,6 +65,9 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   const error = Math.hypot(real.x - shown.x, real.z - shown.z);
   check('ruch dochodzi', error < 0.02 && real.z > 0, `różnica ${(error * 100).toFixed(1)} cm`);
 
+  const ping = await a.waitForFunction(() => [...__game.session.pings.values()][0], null, { timeout: 6000 }).then((v) => v.jsonValue(), () => null);
+  check('ping przez prawdziwą sieć', Number.isInteger(ping) && ping >= 0 && ping < 1900, `${ping} ms`);
+
   // Prawdziwy cios przez sieć: drugi gracz staje przed pierwszym i dostaje lekkim atakiem.
   await a.evaluate(() => { __game.session.settled = true; __game.player.placeAt(0, 0, 0); });
   await b.evaluate(() => { __game.player.placeAt(0, 1.5, Math.PI); });

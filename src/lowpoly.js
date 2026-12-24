@@ -10,6 +10,17 @@ export const PLAYER_COLORS = [
   { name: 'Czarny', hex: '#2b2f36' }, { name: 'Biały', hex: '#e4e0d4' },
 ];
 
+// Włosy i broda oraz skóra. Pozycje DEFAULT_LOOK to kolory z modelu.
+export const HAIR_COLORS = [
+  { name: 'Rude', hex: '#a84f1c' }, { name: 'Blond', hex: '#d9b45c' }, { name: 'Brązowe', hex: '#4d2d18' },
+  { name: 'Kasztanowe', hex: '#6e2517' }, { name: 'Czarne', hex: '#2a2523' }, { name: 'Siwe', hex: '#bdbdb8' },
+];
+export const SKIN_COLORS = [
+  { name: 'Blada', hex: '#f0cdb4' }, { name: 'Jasna', hex: '#d99a6c' }, { name: 'Śniada', hex: '#b97a4c' },
+  { name: 'Brązowa', hex: '#85532f' }, { name: 'Ciemna', hex: '#54341f' },
+];
+export const DEFAULT_LOOK = { hair: 0, skin: 1 };
+
 const SRGB = THREE.SRGBColorSpace;
 const c = new THREE.Color(), hsl = {}, team = {};
 
@@ -23,12 +34,50 @@ export function rng(seed) {
   };
 }
 
+const HAIR = 1, SKIN = 2, lookParts = new WeakMap(); // geometria ciała -> { kind, lightness }
+
+// Pas, buty i futro mają odcień włosów i skóry, więc sam kolor nie wystarcza. Model składa się z osobnych brył,
+// a o każdej decydują kości, do których należy: dłonie i twarz z szyją to skóra, a z reszty głowy odpada nos, oczy i pierścień na brodzie.
+export function markLook(body) {
+  const { geometry, skeleton } = body, { position, color, skinIndex } = geometry.attributes, index = geometry.index, parent = new Map();
+  const find = (k) => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+  const keys = Array.from({ length: position.count }, (_, i) => [position.getX(i), position.getY(i), position.getZ(i)].map((v) => v.toFixed(4)).join());
+  for (const k of keys) parent.set(k, k);
+  for (let t = 0; t < index.count; t += 3) for (const k of [1, 2]) parent.set(find(keys[index.getX(t + k)]), find(keys[index.getX(t)]));
+  const solids = new Map(), kind = new Uint8Array(position.count), sum = [0, 0, 0], count = [0, 0, 0], light = [];
+  keys.forEach((k, i) => {
+    const id = find(k), solid = solids.get(id) ?? { vertices: [], bones: new Set(), hue: 0, saturation: 0 };
+    c.fromBufferAttribute(color, i).getHSL(hsl, SRGB);
+    light.push(hsl.l);
+    solid.vertices.push(i);
+    solid.bones.add(skeleton.bones[skinIndex.getX(i)].name);
+    solid.hue += hsl.h * 360;
+    solid.saturation += hsl.s;
+    solids.set(id, solid);
+  });
+  for (const { vertices, bones, hue, saturation } of solids.values()) {
+    const h = hue / vertices.length, s = saturation / vertices.length, ofHead = bones.has('head'), warm = h > 12 && h < 34;
+    const hand = [...bones].every((name) => name === 'handL' || name === 'handR');
+    const part = hand || (ofHead && bones.has('chest')) || (ofHead && warm && s < 0.5) ? SKIN : ofHead && warm ? HAIR : 0;
+    for (const i of vertices) {
+      kind[i] = part;
+      sum[part] += light[i];
+      count[part]++;
+    }
+  }
+  lookParts.set(geometry, { kind, lightness: sum.map((v, i) => v / count[i]) });
+}
+
 // Podmienia niebieską tunikę (mesh "Body") i czerwone pola tarczy (mesh "Shield").
+// look: { hair, skin } to numery z HAIR_COLORS i SKIN_COLORS. Bez nich zostają kolory z modelu.
 // Zwraca KOPIĘ geometrii, więc każdy gracz może mieć inny kolor.
-export function recolor(geometry, meshName, teamHex) {
+export function recolor(geometry, meshName, teamHex, look = DEFAULT_LOOK) {
   if (meshName !== 'Body' && meshName !== 'Shield') return geometry;
   const g = geometry.clone(), src = g.attributes.color, out = new Float32Array(src.count * 3);
   new THREE.Color(teamHex).getHSL(team, SRGB);
+  const parts = lookParts.get(geometry), targets = [];
+  if (parts && look.hair !== DEFAULT_LOOK.hair) targets[HAIR] = new THREE.Color(HAIR_COLORS[look.hair].hex).getHSL({}, SRGB);
+  if (parts && look.skin !== DEFAULT_LOOK.skin) targets[SKIN] = new THREE.Color(SKIN_COLORS[look.skin].hex).getHSL({}, SRGB);
   for (let i = 0; i < src.count; i++) {
     c.fromBufferAttribute(src, i).getHSL(hsl, SRGB);
     const h = hsl.h * 360;
@@ -38,6 +87,8 @@ export function recolor(geometry, meshName, teamHex) {
       const base = tunic ? 0.332 : 0.435; // średnia jasność oryginału, zachowuje cieniowanie ścianek
       c.setHSL(team.h, team.s, THREE.MathUtils.clamp(team.l + hsl.l - base, 0.04, 0.96), SRGB);
     }
+    const kind = parts?.kind[i], target = targets[kind];
+    if (target) c.setHSL(target.h, target.s, THREE.MathUtils.clamp(target.l + hsl.l - parts.lightness[kind], 0.03, 0.97), SRGB);
     c.toArray(out, i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(out, 3));
