@@ -1,11 +1,11 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
-import { CAMERA, JUMP, NETWORK, PLAYER, ROLL, WORLD } from './config.js';
+import { CAMERA, JUMP, NETWORK, PLAYER, ROLL } from './config.js';
 import { DEFAULT_LOOK, HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
 import { createViking } from './viking.js';
-import { heightAt, smoothHeightAt, supportAt } from './world.js';
+import { beyondLimit, heightAt, smoothHeightAt, supportAt } from './world.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -37,7 +37,7 @@ export function parseProfile(data) {
 export function parseState(data) {
   if (!Array.isArray(data) || data.length !== 12 || !data.every((v) => Number.isFinite(v))) return null;
   const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] = data;
-  if (Math.hypot(x, z) > WORLD.wallRadius + 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
+  if (beyondLimit(x, z) > 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
   if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.roll) return null;
   if (lift < 0 || lift > NETWORK.maxHeight || pitch < CAMERA.minPitch - 0.01 || pitch > CAMERA.maxPitch + 0.01) return null;
   if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;

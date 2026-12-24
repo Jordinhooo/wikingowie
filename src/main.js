@@ -12,6 +12,7 @@ import { createHarbor } from './harbor.js';
 import { createMountains } from './mountains.js';
 import { createSmithy } from './smithy.js';
 import { createVillage } from './village.js';
+import { createClock } from './sea.js';
 import { createSound } from './sound.js';
 import { createUI, keepMessage, takeMessage } from './ui.js';
 import { createViking, loadTagFont, loadVikingModel } from './viking.js';
@@ -32,7 +33,7 @@ async function start() {
   renderer.toneMappingExposure = LIGHT.exposure;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, CAMERA.far);
   const island = world.createWorld(scene);
   await Promise.all([loadVikingModel(), loadTagFont()]);
   const viking = createViking(parseLook(null));
@@ -41,6 +42,7 @@ async function start() {
   let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
   let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
+  const seaClock = createClock();
   const keyGuard = createKeyGuard(() => session !== null);
   const sound = createSound();
   const smithy = createSmithy(scene), harbor = createHarbor(scene);
@@ -122,6 +124,9 @@ async function start() {
     }
   }
 
+  // Wspólny czas morza: wszyscy dorównują do tego, kto ma największy.
+  const tellTime = (current) => current.net.sendEvent({ t: 'clock', time: Math.floor(seaClock.time * 100) / 100 });
+
   function enter({ name, room, ...look }) {
     if (session) return;
     const current = { room, profile: { name, ...parseLook(look), weapon: player.fighter.weapon }, pings: new Map(), joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map(), arrowCount: 0, shots: new Map() };
@@ -133,6 +138,7 @@ async function start() {
         getProfile: () => current.profile,
         // Kto dołącza, dowiaduje się, jakie strzały w nas tkwią.
         onJoin: live(() => {
+          tellTime(current);
           const stuck = arrows.bodyList(myId());
           if (stuck.length) current.net.sendEvent({ t: 'arrows', list: stuck });
         }),
@@ -155,7 +161,10 @@ async function start() {
       if (document.hidden) advance(performance.now(), HIDDEN_CATCH_UP); // ukryta karta nie rysuje, ale gra trwa
       current.net.sendState(player.snapshot());
     }, NETWORK.sendInterval);
-    current.pingTimer = setInterval(() => measurePings(current), NETWORK.pingInterval);
+    current.pingTimer = setInterval(() => {
+      measurePings(current);
+      tellTime(current);
+    }, NETWORK.pingInterval);
     player.spawn([]);
     viking.setName(''); // własna nazwa zasłaniałaby przeciwnika, widzą ją tylko inni
     helpUntil = performance.now() + HELP_MS;
@@ -343,6 +352,7 @@ async function start() {
   function handleEvent(id, data) {
     const event = parseEvent(data);
     if (!event) return;
+    if (event.t === 'clock') return seaClock.hear(event.time);
     const place = placeOf(id), at = place && { x: place.x, y: place.y, z: place.z };
     if (at) {
       if (event.t === 'strike') sound.play(swingSound(event.heavy, remotes.weaponOf(id)), at);
@@ -473,6 +483,7 @@ async function start() {
   }
 
   document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas && (ui.menuOpen || ui.weaponsOpen)) return document.exitPointerLock(); // zgoda przyszła spóźniona, już po otwarciu menu
     if (document.pointerLockElement === canvas || !session || ui.weaponsOpen) return;
     unlockedAt = performance.now();
     pause();
@@ -520,19 +531,20 @@ async function start() {
 
   const step = (dt) => {
     time += dt;
+    seaClock.advance(dt);
     if (session) {
       settleSpawn();
       player.update(dt);
       remotes.update(dt, camera);
       arrows.update(dt);
-      island.update(time, player.pos, player.view.yaw);
+      island.update(seaClock.time, player.pos, player.view.yaw);
       sound.listen({ x: player.pos.x, y: player.pos.y + CAMERA.height, z: player.pos.z }, player.view.yaw, world.shoreDistance(player.pos.x, player.pos.z));
     } else {
       updateMenuView(dt);
-      island.update(time, viking.root.position, Math.PI);
+      island.update(seaClock.time, viking.root.position, Math.PI);
     }
     smithy.update(time);
-    harbor.update(time);
+    harbor.update(seaClock.time);
     smith.update(dt, camera);
     updateSmith();
     updateHint();
@@ -541,9 +553,11 @@ async function start() {
 
   // Przesuwa grę do chwili `now`, najwyżej o `limit` sekund, żeby po przerwie nie nadrabiać wszystkiego.
   function advance(now, limit) {
-    let left = Math.min((now - last) / 1000, limit);
+    const passed = (now - last) / 1000;
+    let left = Math.min(passed, limit);
     last = now;
     if (game.paused) return;
+    seaClock.advance(passed - left); // morze nie zwalnia, bo inni gracze widzą te same fale
     for (; left > 0; left -= MAX_FRAME) step(Math.min(left, MAX_FRAME));
   }
 
@@ -558,7 +572,7 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, arrows, keyGuard, ui, sound, world, smithy, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, arrows, keyGuard, ui, sound, world, island, seaClock, smithy, harbor, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

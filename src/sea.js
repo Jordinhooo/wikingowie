@@ -1,0 +1,115 @@
+// Morze: jedna funkcja wysokości fali dla grafiki, łodzi i wszystkiego, co pływa, wspólny czas graczy i tafla wody.
+import * as THREE from 'three';
+import { shoreDistance } from './coast.js';
+import { SEA, WALL } from './config.js';
+
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+
+// ---------- fale ----------
+
+const waves = SEA.waves.map(({ angle, length, height, speed }) => {
+  const k = (2 * Math.PI) / length;
+  return { x: Math.cos(angle) * k, z: Math.sin(angle) * k, turn: speed * k, amplitude: height / 2 };
+});
+const CREST = waves.reduce((sum, w) => sum + w.amplitude, 0);
+
+function openWave(x, z, time) {
+  let y = 0;
+  for (const w of waves) y += w.amplitude * Math.sin(w.x * x + w.z * z - w.turn * time);
+  return y;
+}
+
+// Siła fal w danym miejscu: 1 na otwartym morzu, SEA.calm przy brzegu. Policzona raz, bo linia brzegu jest kosztowna.
+const CELL = 2.5, HALF = Math.ceil((WALL.radius + 20) / CELL), SIZE = 2 * HALF + 1;
+const strengths = Float32Array.from({ length: SIZE * SIZE }, (_, n) => {
+  const x = WALL.x + ((n % SIZE) - HALF) * CELL, z = WALL.z + (Math.floor(n / SIZE) - HALF) * CELL;
+  return lerp(SEA.calm, 1, smoothstep(-shoreDistance(x, z), 0, SEA.calmWidth));
+});
+function strengthAt(x, z) {
+  const u = (x - WALL.x) / CELL + HALF, v = (z - WALL.z) / CELL + HALF, i = Math.floor(u), j = Math.floor(v);
+  if (i < 0 || j < 0 || i >= SIZE - 1 || j >= SIZE - 1) return 1;
+  const n = j * SIZE + i;
+  return lerp(lerp(strengths[n], strengths[n + 1], u - i), lerp(strengths[n + SIZE], strengths[n + SIZE + 1], u - i), v - j);
+}
+
+// Wysokość powierzchni wody w danej chwili wspólnego czasu.
+export const waveHeight = (x, z, time) => openWave(x, z, time) * strengthAt(x, z);
+// Najwyżej tyle sięga tu fala.
+export const waveTop = (x, z) => CREST * strengthAt(x, z);
+
+// ---------- wspólny czas ----------
+
+// Każdy zaczyna od zegara komputera, a potem dorównuje do tego, kto jest najdalej. Spóźniona wiadomość podaje czas trochę
+// za mały, więc nikt nie wyprzedza innych i czas nie przyspiesza sam od siebie. Różnica między graczami to najwyżej opóźnienie sieci.
+export function createClock() {
+  let time = Date.now() / 1000 - SEA.epoch, behind = 0;
+  return {
+    get time() { return time; },
+    advance(dt) {
+      const catchUp = behind > SEA.jump ? behind : Math.min(behind, SEA.catchUp * dt);
+      behind -= catchUp;
+      time += dt + catchUp;
+    },
+    hear(other) { behind = Math.max(behind, other - time); },
+  };
+}
+
+// ---------- tafla ----------
+
+const STEP = SEA.cell, ROW = (STEP * Math.sqrt(3)) / 2, COLS = Math.ceil(SEA.radius / STEP), ROWS = 2 * Math.ceil(SEA.radius / ROW / 2);
+
+// Siatka równych trójkątów idzie za graczem skokami o całe pola, więc jej wierzchołki trzymają się stałych miejsc na morzu.
+// Dalej od SEA.radius woda jest płaska aż po horyzont.
+export function makeWater() {
+  const width = 2 * COLS + 1, height = 2 * ROWS + 1, inner = width * height, spots = [], index = [];
+  for (let j = -ROWS; j <= ROWS; j++) for (let i = -COLS; i <= COLS; i++) spots.push((i + (Math.abs(j) % 2) / 2) * STEP, 0, j * ROW);
+  for (let j = 0; j < height - 1; j++) for (let i = 0; i < width - 1; i++) {
+    const a = j * width + i, b = a + 1, c = a + width, d = c + 1;
+    if (Math.abs(j - ROWS) % 2) index.push(a, c, d, a, d, b);
+    else index.push(a, c, b, b, c, d);
+  }
+  // Pas do horyzontu: brzeg siatki połączony z dużym prostokątem.
+  const edge = [];
+  for (let i = 0; i < width; i++) edge.push(i);
+  for (let j = 1; j < height; j++) edge.push(j * width + width - 1);
+  for (let i = width - 2; i >= 0; i--) edge.push((height - 1) * width + i);
+  for (let j = height - 2; j > 0; j--) edge.push(j * width);
+  edge.forEach((n) => { const x = spots[3 * n], z = spots[3 * n + 2], far = SEA.horizon / Math.hypot(x, z); spots.push(x * far, 0, z * far); });
+  edge.forEach((n, i) => {
+    const next = (i + 1) % edge.length;
+    index.push(n, edge[next], inner + next, n, inner + next, inner + i);
+  });
+
+  const geometry = new THREE.BufferGeometry().setIndex(index), position = new THREE.Float32BufferAttribute(spots, 3).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', position);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    color: SEA.color, transparent: true, opacity: SEA.opacity, flatShading: true, roughness: 0.35, metalness: 0,
+  }));
+  // Kolor każdej ścianki zależy od wysokości fali, dzięki temu łagodne fale widać też z góry i pod słońce.
+  mesh.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nflat varying float vWave;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWave = position.y;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vWave;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + ${(SEA.bright / CREST).toFixed(3)} * vWave;`);
+  };
+  mesh.frustumCulled = false;
+  const power = new Float32Array(inner), { array } = position;
+  let atX = NaN, atZ = NaN;
+  return {
+    mesh,
+    update(time, center) {
+      const x = Math.round(center.x / STEP) * STEP, z = Math.round(center.z / (2 * ROW)) * 2 * ROW;
+      if (x !== atX || z !== atZ) {
+        [atX, atZ] = [x, z];
+        mesh.position.set(x, 0, z);
+        for (let n = 0; n < inner; n++) {
+          const dx = array[3 * n], dz = array[3 * n + 2];
+          power[n] = strengthAt(x + dx, z + dz) * clamp((SEA.radius - Math.hypot(dx, dz)) / SEA.fade, 0, 1);
+        }
+      }
+      for (let n = 0; n < inner; n++) if (power[n] > 0) array[3 * n + 1] = openWave(x + array[3 * n], z + array[3 * n + 2], time) * power[n];
+      else array[3 * n + 1] = 0;
+      position.needsUpdate = true;
+    },
+  };
+}

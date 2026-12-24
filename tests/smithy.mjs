@@ -97,7 +97,7 @@ await runTest(5250, async ({ browser, url, check, watch }) => {
     }
     return { gap, slope: high - low, trees: world.obstacles.length, center: Math.hypot(hx, hz) };
   }, { hx, hz, yaw });
-  check('drzewa nie wchodzą w chatkę, podłoga leży równo', site.gap > 0 && site.slope < 0.001 && site.trees === 139, `najbliższe gałęzie ${site.gap.toFixed(2)} m od dachu, chatka ${site.center.toFixed(1)} m od środka wyspy`);
+  check('drzewa nie wchodzą w chatkę, podłoga leży równo', site.gap > 0 && site.slope < 0.001 && site.trees === 203, `najbliższe gałęzie ${site.gap.toFixed(2)} m od dachu, chatka ${site.center.toFixed(1)} m od środka wyspy`);
 
   // ---------- Smiðr ----------
   await put(a, 0.3, 2.3);

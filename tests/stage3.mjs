@@ -357,7 +357,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   const terrain = await a.evaluate(() => {
     const { player, world } = __game, hyp = Math.hypot;
     __game.paused = true;
-    let wall = 0, tree = 0, landing = 0, jumps = 0, highest = 0;
+    let wall = -9, tree = 0, landing = 0, jumps = 0, highest = 0;
     const leap = (x, z, yaw) => {
       player.fighter.stamina = 100;
       player.placeAt(x, z, yaw);
@@ -365,7 +365,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
       for (let i = 0; i < 90; i++) {
         if (i % 45 === 5) player.jump();
         player.update(1 / 60);
-        wall = Math.max(wall, hyp(player.pos.x, player.pos.z));
+        wall = Math.max(wall, __game.world.beyondLimit(player.pos.x, player.pos.z));
         for (const o of world.obstacles) if (o.kind !== 'rock') tree = Math.max(tree, o.radius + 0.4 - hyp(player.pos.x - o.x, player.pos.z - o.z));
         const ground = world.supportAt(player.pos.x, player.pos.z, player.pos.y).height; // także kamień pod stopami
         landing = Math.max(landing, player.grounded ? Math.abs(player.pos.y - ground) : ground - player.pos.y);
@@ -380,7 +380,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
     __game.paused = false;
     return { wall, tree, landing, jumps, highest };
   });
-  check('skok nie przenosi za ścianę ani w drzewo', terrain.wall <= 46.0001 && terrain.tree < 0.001, `${terrain.jumps} skoków, najdalej ${terrain.wall.toFixed(2)} m`);
+  check('skok nie przenosi za ścianę ani w drzewo', terrain.wall <= 0.001 && terrain.tree < 0.001, `${terrain.jumps} skoków, najdalej ${terrain.wall.toFixed(2)} m od granicy`);
   check('lądowanie na pagórkach', terrain.landing < 1e-6 && terrain.highest < 4, 'stopy zawsze na ziemi, nigdy pod nią');
 
   // ---------- odrzut ----------
@@ -407,11 +407,11 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   const shoved = await b.evaluate(() => {
     const { player, world } = __game;
     __game.paused = true;
-    let wall = 0, tree = 0;
+    let wall = -9, tree = 0;
     const settle = (o) => {
       for (let k = 0; k < 60; k++) {
         player.update(1 / 60);
-        wall = Math.max(wall, Math.hypot(player.pos.x, player.pos.z));
+        wall = Math.max(wall, __game.world.beyondLimit(player.pos.x, player.pos.z));
         if (o) tree = Math.max(tree, o.radius + 0.4 - Math.hypot(player.pos.x - o.x, player.pos.z - o.z));
       }
     };
@@ -435,7 +435,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
     __game.paused = false;
     return { wall, tree };
   });
-  check('żaden odrzut nie wpycha za ścianę ani w drzewo', shoved.wall <= 46.0001 && shoved.tree < 0.001, `trafiony i odbity, najdalej ${shoved.wall.toFixed(2)} m`);
+  check('żaden odrzut nie wpycha za ścianę ani w drzewo', shoved.wall <= 0.001 && shoved.tree < 0.001, `trafiony i odbity, najdalej ${shoved.wall.toFixed(2)} m od granicy`);
 
   const prevented = await a.evaluate(() => {
     const fire = (type, button) => !document.querySelector('#game').dispatchEvent(new MouseEvent(type, { button, bubbles: true, cancelable: true }));

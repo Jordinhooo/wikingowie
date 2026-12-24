@@ -144,7 +144,7 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   await a.evaluate(() => { __game.paused = true; });
   const rolls = await a.evaluate(({ hx, hz }) => {
     const { player, world } = __game;
-    let wall = 0, tree = 0, hut = 0, exact = [], runs = 0, at = '', quickest = 0;
+    let wall = -9, tree = 0, hut = 0, exact = [], runs = 0, at = '', quickest = 0;
     const go = (x, z, yaw, dt) => {
       player.fighter.stamina = 100;
       for (let i = 0; i < 40; i++) player.update(1 / 30);
@@ -156,7 +156,7 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
       for (let t = 0; t < 1; t += dt) {
         player.update(dt);
         const p = player.pos, again = { x: p.x, y: p.y, z: p.z };
-        wall = Math.max(wall, Math.hypot(p.x, p.z));
+        wall = Math.max(wall, world.beyondLimit(p.x, p.z));
         for (const o of world.obstacles) if (o.kind !== 'rock') tree = Math.max(tree, o.radius + 0.4 - Math.hypot(p.x - o.x, p.z - o.z));
         world.moveWithCollisions(again, 0, 0);
         if (dt < 0.1) quickest = Math.max(quickest, Math.hypot(p.x - lastX, p.z - lastZ));
@@ -167,12 +167,12 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
     };
     for (const dt of [1 / 144, 1 / 60, 0.1]) { go(0, -4, 0, dt); exact.push(player.pos.z + 4); }
     for (const dt of [1 / 60, 0.1]) {
-      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; go(Math.sin(a) * 44, Math.cos(a) * 44, a, dt); go(hx + Math.sin(a) * 4, hz + Math.cos(a) * 4, a + Math.PI, dt); }
+      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; go(Math.sin(a) * 48, Math.cos(a) * 48, a, dt); go(hx + Math.sin(a) * 4, hz + Math.cos(a) * 4, a + Math.PI, dt); }
       for (const o of world.obstacles) for (const a of [0, 2.1, 4.2]) go(o.x - Math.sin(a) * (o.radius + 1.6), o.z - Math.cos(a) * (o.radius + 1.6), a, dt);
     }
     return { wall, tree, hut, exact, runs, at, quickest };
   }, { hx: SMITHY.x, hz: SMITHY.z });
-  check('przewrót nie przechodzi przez drzewo, chatę ani ścianę', rolls.wall <= 46.0001 && rolls.tree < 0.001 && rolls.hut < 0.01 && rolls.quickest < 0.32, `${rolls.runs} przewrotów, najdalej ${rolls.wall.toFixed(2)} m, najdłuższy ruch w klatce ${(rolls.quickest * 100).toFixed(0)} cm`);
+  check('przewrót nie przechodzi przez drzewo, chatę ani ścianę', rolls.wall > -0.5 && rolls.wall <= 0.001 && rolls.tree < 0.001 && rolls.hut < 0.01 && rolls.quickest < 0.32, `${rolls.runs} przewrotów, najdalej ${rolls.wall.toFixed(2)} m od granicy, najdłuższy ruch w klatce ${(rolls.quickest * 100).toFixed(0)} cm`);
   check('droga taka sama przy każdej liczbie klatek', rolls.exact.every((d) => near(d, 3.5, 0.05)), rolls.exact.map((d) => `${d.toFixed(2)} m`).join(', '));
 
   const climb = await a.evaluate(({ x: sx, z: sz, yaw, crates }) => { // kamienie, skrzynie, kowadło

@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, lista graczy), `sound.js` (dźwięki),
-`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost i łódź), `mountains.js` (góry w tle), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
+`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost i łódź), `mountains.js` (góry w tle), `coast.js` (zarys wysp, głębokość i niewidzialna ściana), `sea.js` (fale, wspólny czas morza, tafla wody), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -58,12 +58,19 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Mapa
 
-- Wyspa o promieniu 42 m, lekko nieregularny brzeg, łagodne pagórki do ok. 2,5 m, piasek przy wodzie, trawa wyżej.
+- Dwie wyspy z `ISLANDS`: główna o promieniu 42 m w środku układu i druga o promieniu 30 m, od brzegu do brzegu ok. 100 m. Druga ma tylko drzewa.
+  Lekko nieregularny brzeg, łagodne pagórki (do ok. 3 i 4 m), piasek przy wodzie, trawa wyżej. Każda wyspa ma swój wycinek siatki terenu.
+- Drzewa drugiej wyspy mają własne ziarno, więc zmiana jednej wyspy nie przestawia drugiej. Drzewa rysujemy osobno dla każdej wyspy.
+- Fale: `waveHeight(x, z, czas)` to jedyna wysokość wody, także dla łodzi i pływania. Ok. 0,4 m na otwartym morzu, przy brzegu 30% tego (`SEA`).
+  Tafla z trójkątów idzie za graczem skokami o całe pola, a dalej niż `SEA.radius` jest płaska.
+- Czas fal to `seaClock.time`, a nie zwykły czas gry. Każdy rozsyła swój w `{t:'clock', time}` przy dołączeniu i co 2 s, a wszyscy dorównują do największego.
+- Trawa leży co najmniej 0,6 m nad najwyższą falą, fale obmywają tylko piasek. Sprawdza to `tests/sea.mjs`.
 - Teren low poly: `flatShading`, kolory na wierzchołkach z lekkim rozrzutem na każdą ściankę, jak w postaci.
-- Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Tafla wody na y=0.
-- Granica: niewidzialna ściana w wodzie, okrąg o promieniu 46 m. Gdy gracz wyjdzie poza, cofnij go na okrąg, tak żeby
-  ślizgał się wzdłuż ściany. Dno przy ścianie ok. 0,6 m pod wodą, gracz brodzi, nie pływa. Odrzut też nie może wypchnąć za ścianę.
-- 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
+- Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Średni poziom wody to y=0.
+- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 165 m wokół obu wysp. `holdInside()` cofa na okrąg, tak żeby gracz
+  ślizgał się wzdłuż ściany. Odrzut też nie może wypchnąć za nią. `beyondLimit()` mówi, o ile metrów miejsce leży za granicą.
+- Na razie nie ma pływania, więc `holdInside()` zatrzymuje też na wodzie głębszej niż `WORLD.wadeDepth`. Dno opada do 4 m ok. 24 m od brzegu.
+- Na głównej wyspie 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
 - Na środku polana o promieniu 10 m bez drzew. Kolizje: gracz to koło 0,4 m, drzewa i kamienie to koła, wypychanie po okręgu.
 - Kolizje mają wysokość. Na przeszkodach ze `stand` (kamienie, kowadło, skrzynie) można stać, z krawędzi się spada.
   Wysokość podłoża pod stopami daje `supportAt(x, z, y)`, a nie samo `heightAt`. Pni, koron i ścian nie da się przeskoczyć.
@@ -72,9 +79,9 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Miejsca są liczone od jej środka: +z w stronę morza, środek wyspy na z = -24. Teren pod nią jest równy, a losowe drzewa i kamienie
   omijają wioskę, ścieżki i pomost (`reserved()` w `world.js`). Przejścia mają ponad 0,8 m albo są zamknięte. Po zmianie miejsc uruchom `tests/village.mjs`.
 - Ścieżki to kolor terenu na drobniej podzielonych trójkątach, kształt ziemi się nie zmienia. Kroki brzmią na nich jak na piasku.
-- Pomost (`PIER`) wchodzi w plażę bez progu i kończy się za ścianą 46 m. Łódź (`BOAT`) stoi tuż za ścianą, więc nie da się na nią wejść.
+- Pomost (`PIER`) wchodzi w plażę bez progu. Łódź (`BOAT`) stoi burtą do jego końca i buja się na falach. Na razie nie da się na nią wejść.
 - Płot da się przeskoczyć, a strzały i kamera przechodzą między żerdziami (`solidAt` w kolizji).
-- Góry (`MOUNTAINS`) stoją 150-300 m od wyspy, bez kolizji i cieni. Wioska, pomost, łódź i góry to po jednej siatce.
+- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 200-330 m od jej środka, bez kolizji i cieni. Wioska, pomost, łódź i góry to po jednej siatce.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
   Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. `insideSolid()` mówi, czy punkt w czymś leży.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
@@ -247,7 +254,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, a w `view.mjs` menu, zoom, obracanie i bieg), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, w `view.mjs` menu, zoom, obracanie i bieg, a w `sea.mjs` fale, druga wyspa i granica), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Na baterii Chrome obcina każdą stronę do 30 FPS i testy płynności nie przechodzą. Podłącz ładowarkę albo ustaw `FULL_FPS=1`.
 - Pełny ekran jest w testach wyłączony (dwie karty naraz potrafią wywrócić Chrome bez okna). Sprawdza go tylko `moves.mjs`.
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.

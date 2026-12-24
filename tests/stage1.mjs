@@ -78,19 +78,19 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   };
 
   const wallRun = simulate(() => {
-    const { player, world } = __game, r = () => Math.hypot(player.pos.x, player.pos.z);
-    let maxRadius = 0, minReached = 99, minSlide = 99, deepest = 0, runs = 0;
+    const { player, world } = __game, beyond = () => world.beyondLimit(player.pos.x, player.pos.z);
+    let maxRadius = -99, minReached = 99, minSlide = 99, deepest = 0, runs = 0;
     for (const dt of [1 / 60, 0.1])
       for (const keys of [['KeyW'], ['KeyW', 'KeyD'], ['KeyW', 'KeyA']])
         for (let i = 0; i < 72; i++) {
           const angle = (i / 72) * Math.PI * 2;
-          player.placeAt(Math.sin(angle) * 44.5, Math.cos(angle) * 44.5, angle);
+          player.placeAt(Math.sin(angle) * 47, Math.cos(angle) * 47, angle);
           const from = Math.atan2(player.pos.x, player.pos.z);
-          const nearPier = player.pos.x > 0 && Math.abs(player.pos.z * Math.cos(Math.PI / 8) - player.pos.x * Math.sin(Math.PI / 8)) < 6; // pomost zatrzymuje idących wzdłuż ściany
+          const nearPier = player.pos.x > 0 && Math.abs(player.pos.z * Math.cos(Math.PI / 8) - player.pos.x * Math.sin(Math.PI / 8)) < 20; // pomost i łódź zatrzymują idących wzdłuż granicy
           keys.forEach((k) => player.keys.add(k));
-          for (let t = 0; t < 2.5; t += dt) { player.update(dt); maxRadius = Math.max(maxRadius, r()); }
+          for (let t = 0; t < 2.5; t += dt) { player.update(dt); maxRadius = Math.max(maxRadius, beyond()); }
           player.keys.clear();
-          minReached = Math.min(minReached, r());
+          if (!nearPier) minReached = Math.min(minReached, beyond());
           deepest = Math.min(deepest, player.pos.y);
           const turned = Math.atan2(player.pos.x, player.pos.z) - from;
           if (keys.length > 1 && !nearPier) minSlide = Math.min(minSlide, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * 46);
@@ -99,7 +99,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     for (let i = 0; i < 72; i++) { // bardzo mocny odrzut w stronę morza
       const pos = { x: Math.sin(i) * 45, z: Math.cos(i) * 45 };
       world.moveWithCollisions(pos, Math.sin(i) * 40, Math.cos(i) * 40);
-      maxRadius = Math.max(maxRadius, Math.hypot(pos.x, pos.z));
+      maxRadius = Math.max(maxRadius, world.beyondLimit(pos.x, pos.z));
     }
     return { maxRadius, minReached, minSlide, deepest, runs };
   });
@@ -129,7 +129,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   });
   const wanderRun = simulate(() => {
     const { player, world, camera } = __game, all = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
-    let maxRadius = 0, overlap = 0, footError = 0, cameraUnder = -99, cameraInTree = 0, bad = false, length = 0, seed = 1;
+    let maxRadius = -99, overlap = 0, footError = 0, cameraUnder = -99, cameraInTree = 0, bad = false, length = 0, seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     player.placeAt(0, 0, 0);
     for (let i = 0; i < 18000; i++) {
@@ -144,7 +144,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
       const p = player.pos, c = camera.position;
       length += Math.hypot(p.x - x, p.z - z);
       bad ||= ![p.x, p.y, p.z, c.x, c.y, c.z].every(Number.isFinite);
-      maxRadius = Math.max(maxRadius, Math.hypot(p.x, p.z));
+      maxRadius = Math.max(maxRadius, world.beyondLimit(p.x, p.z));
       footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
       cameraUnder = Math.max(cameraUnder, world.heightAt(c.x, c.z) - c.y, -c.y);
       for (const o of world.obstacles) {
@@ -157,13 +157,13 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   });
 
   const [wall, trees, wander] = await Promise.all([wallRun, treesRun, wanderRun]);
-  check('nie da się wyjść za ścianę', wall.maxRadius <= 46.0001 && wall.minReached > 45.9,
-    `${wall.runs} prób i 72 odrzuty, najdalej ${wall.maxRadius.toFixed(4)} m (ściana 46 m), dno ${wall.deepest.toFixed(2)} m`);
-  check('po ścianie można się ślizgać', wall.minSlide > 3, `co najmniej ${wall.minSlide.toFixed(1)} m wzdłuż ściany w 2,5 s`);
+  check('nie da się wejść na głęboką wodę', wall.maxRadius <= 0.001 && wall.minReached > -0.1 && wall.deepest < -0.7 && wall.deepest > -1.2,
+    `${wall.runs} prób i 72 odrzuty, najdalej ${wall.maxRadius.toFixed(4)} m od granicy, dno ${wall.deepest.toFixed(2)} m`);
+  check('wzdłuż granicy można się ślizgać', wall.minSlide > 3, `co najmniej ${wall.minSlide.toFixed(1)} m wzdłuż granicy w 2,5 s`);
   check('nie da się wejść w drzewo ani kamień', trees.overlap < 0.001 && trees.touched > trees.runs * 0.95,
     `${trees.count} przeszkód, ${trees.runs} prób, ${trees.touched} zakończonych dotknięciem, największe wejście ${(trees.overlap * 1000).toFixed(2)} mm`);
-  check('5 minut losowego biegania', !wander.bad && wander.maxRadius <= 46.0001 && wander.overlap < 0.001 && wander.footError < 1e-6,
-    `${wander.length.toFixed(0)} m, najdalej ${wander.maxRadius.toFixed(2)} m, wejście w przeszkodę ${(Math.max(0, wander.overlap) * 1000).toFixed(2)} mm`);
+  check('5 minut losowego biegania', !wander.bad && wander.maxRadius <= 0.001 && wander.overlap < 0.001 && wander.footError < 1e-6,
+    `${wander.length.toFixed(0)} m, najdalej ${wander.maxRadius.toFixed(2)} m od granicy, wejście w przeszkodę ${(Math.max(0, wander.overlap) * 1000).toFixed(2)} mm`);
   check('kamera nad ziemią i poza drzewami', wander.cameraUnder < -0.2 && wander.cameraInTree === 0,
     `najniżej ${(-wander.cameraUnder).toFixed(2)} m nad powierzchnią, klatek w drzewie: ${wander.cameraInTree}`);
 
@@ -175,7 +175,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     const list = __game.world.obstacles;
     return { rocks: list.filter((o) => o.kind === 'rock').length, trees: list.filter((o) => o.kind !== 'rock').length, nearest: Math.min(...list.map((o) => Math.hypot(o.x, o.z))) };
   });
-  check('liczba drzew i kamieni, wolna polana', map.trees === 114 && map.rocks === 25 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
+  check('liczba drzew i kamieni, wolna polana', map.trees === 178 && map.rocks === 25 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
 
   // ---------- zrzuty ----------
   await page.evaluate(() => { __game.paused = true; });

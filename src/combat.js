@@ -246,6 +246,7 @@ export function parseEvent(data) {
   const { t, heavy, weapon, to, dx, dz, by, dmg, blocked, broken } = data;
   if (t === 'windup' || t === 'strike') return isFlag(heavy) ? { t, heavy } : null;
   if (t === 'cancel') return { t };
+  if (t === 'clock') return Number.isFinite(data.time) && data.time > 0 && data.time < 1e10 ? { t, time: data.time } : null; // wspólny czas morza
   if (t === 'shot') {
     const { n, x, y, z, vx, vy, vz } = data, { speed } = WEAPONS.bow.shot;
     if (!isNumber(n) || ![x, y, z, vx, vy, vz].every((v) => Number.isFinite(v))) return null;

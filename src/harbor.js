@@ -1,11 +1,11 @@
-// Przystań: pomost, po którym się chodzi, i łódź wikingów tuż za niewidzialną ścianą.
+// Przystań: pomost, po którym się chodzi, i łódź wikingów, która buja się na falach.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOAT, PIER, VILLAGE } from './config.js';
 import { lowPolyMaterial, paint, rng, rough } from './lowpoly.js';
 import { makeShield } from './smithy.js';
 import { slab } from './weapons.js';
-import { addSolids, inVillage } from './world.js';
+import { addSolids, inVillage, waveHeight } from './world.js';
 
 const WOOD = ['#8a6440', '#7b5736', '#96704a', '#83603d'], POST = '#5d4129', ROPE = '#c2a570';
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -33,9 +33,9 @@ function pierParts(random) {
     add(rough(box(PIER.width + random() * 0.16, 0.09, step - 0.035), 0.008, random).rotateY((random() - 0.5) * 0.04).translate((random() - 0.5) * 0.06, PIER.top - 0.045, -PIER_HALF + (i + 0.5) * step), WOOD[Math.floor(random() * 4)]);
   for (const side of [-1, 1]) {
     add(box(0.16, 0.18, PIER_LENGTH, side * (PIER.width / 2 - 0.2), PIER.top - 0.18, 0), POST);
-    for (let z = -PIER_HALF + 1.4; z < PIER_HALF - 0.6; z += 1.9) add(rough(new THREE.CylinderGeometry(0.1, 0.12, 1.9, 7), 0.012, random).translate(side * (PIER.width / 2 - 0.02), PIER.top - 0.97, z), POST);
+    for (let z = -PIER_HALF + 1.4; z < PIER_HALF - 0.6; z += 1.9) add(rough(new THREE.CylinderGeometry(0.1, 0.12, 2.3, 7), 0.012, random).translate(side * (PIER.width / 2 - 0.02), PIER.top - 1.17, z), POST);
     const [x, z] = [side * PIER.width / 2, PIER_HALF - 0.15];
-    add(rough(new THREE.CylinderGeometry(0.12, 0.14, 2.7, 7), 0.015, random).translate(x, PIER.top - 0.6, z), POST);
+    add(rough(new THREE.CylinderGeometry(0.12, 0.14, 3.1, 7), 0.015, random).translate(x, PIER.top - 0.8, z), POST);
     for (const y of [0.42, 0.5, 0.58]) add(new THREE.TorusGeometry(0.135, 0.03, 4, 8).rotateX(Math.PI / 2).translate(x, PIER.top + y, z), ROPE);
   }
   return parts;
@@ -114,6 +114,7 @@ export function createHarbor(scene) {
 
   const boatAt = inVillage(BOAT.x, BOAT.distance - fromVillage), yaw = VILLAGE.yaw + BOAT.turn, sin = Math.sin(yaw), cos = Math.cos(yaw), boat = build(boatParts(), random);
   boat.position.set(boatAt.x, 0, boatAt.z);
+  boat.rotation.order = 'YXZ';
   boat.rotation.y = yaw;
   scene.add(pier, boat);
 
@@ -131,10 +132,12 @@ export function createHarbor(scene) {
   });
   return {
     boat,
-    update(time) { // lekkie kołysanie na falach
-      boat.position.y = 0.03 * Math.sin(time * 0.9);
-      boat.rotation.z = 0.014 * Math.sin(time * 0.7);
-      boat.rotation.x = 0.006 * Math.sin(time * 0.55 + 1);
+    update(seaTime) { // wysokość i przechyły z fal pod dziobem, rufą i burtami
+      const at = (along, aside) => waveHeight(boatAt.x + along * sin + aside * cos, boatAt.z + along * cos - aside * sin, seaTime);
+      const bow = at(3.5, 0), stern = at(-3.5, 0), left = at(0, 1.1), right = at(0, -1.1);
+      boat.position.y = (bow + stern + left + right) / 4;
+      boat.rotation.x = Math.atan2(stern - bow, 7);
+      boat.rotation.z = Math.atan2(left - right, 2.2);
     },
   };
 }

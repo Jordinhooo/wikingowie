@@ -4,22 +4,54 @@ const DEGREES = Math.PI / 180;
 
 export const WORLD = {
   seed: 7341, // zmiana ziarna = inna mapa u wszystkich graczy
-  shoreRadius: 42,
-  wallRadius: 46, // niewidzialna ściana w wodzie
-  wallDepth: 0.6, // głębokość wody przy ścianie
-  seaDepth: 2.5, // dno daleko za ścianą
-  terrainRadius: 74,
+  shallow: { width: 4, depth: 0.6, slope: 20 }, // płycizna przy brzegu, a za nią zbocze do seaDepth
+  seaDepth: 4,
+  wadeDepth: 1, // głębiej nie da się wejść
+  terrainMargin: 32, // tyle metrów dna wokół wyspy należy do siatki terenu
   cell: 1.6, // bok trójkąta terenu
   smoothRadius: 0.45, // z takiego koła uśrednia się wysokość, na której rysujemy postać
-  beachHeight: 0.7,
-  hillHeight: 1.8, // razem z plażą daje szczyty do ok. 2,5 m
+  beachHeight: 1.05, // trawa leży wyżej, niż sięgają fale
+  beachSlope: 3.8, // im mniej, tym bardziej stroma plaża
+  sandHeight: [0.68, 0.2], // do tej wysokości leży piasek, druga liczba to nierówność granicy z trawą
   clearingRadius: 10, // polana bez drzew
-  clearingHeight: 0.9,
+  clearingHeight: 1.25,
   maxStep: 0.15, // najdłuższy ruch między sprawdzeniami kolizji
   stepHeight: 0.12, // taki próg pokonuje się bez skoku
   footRadius: 0.15, // o tyle środek stóp może wystawać poza krawędź skrzyni
   slidePush: 0.1, // metry na krok: tak łagodnie odsuwa się ktoś, kto spada z krawędzi
   minGap: 1.4, // wolne przejście między przeszkodami
+};
+
+// Wyspy. Główna leży w środku układu. Druga ma tylko drzewa, od brzegu do brzegu jest ok. 100 m.
+// hills: wysokość pagórków ponad plażę. trees: ile drzew każdego rodzaju, main bierze je z OBSTACLES i GROVES.
+const SECOND_ANGLE = 8 * DEGREES;
+export const ISLANDS = [
+  { x: 0, z: 0, radius: 42, hills: 1.8 },
+  { x: 172 * Math.cos(SECOND_ANGLE), z: 172 * Math.sin(SECOND_ANGLE), radius: 30, hills: 3, seed: 4127, trees: { pine: 44, oak: 20 } },
+];
+
+// Niewidzialna ściana: okrąg wokół obu wysp i morza.
+export const WALL = { x: 80 * Math.cos(SECOND_ANGLE), z: 80 * Math.sin(SECOND_ANGLE), radius: 165 };
+
+// Morze. Suma height to największa wysokość fali od doliny do grzbietu na otwartej wodzie.
+export const SEA = {
+  waves: [
+    { angle: 20 * DEGREES, length: 13, height: 0.24, speed: 2.4 },
+    { angle: 82 * DEGREES, length: 8.5, height: 0.13, speed: 1.9 },
+    { angle: -40 * DEGREES, length: 6, height: 0.08, speed: 1.5 },
+  ],
+  calm: 0.3, // przy brzegu zostaje taka część wysokości
+  calmWidth: 30, // tyle metrów od brzegu fale są już pełne
+  cell: 1.9, // bok trójkąta tafli
+  radius: 85, // do tej odległości od gracza woda faluje, dalej jest płaska
+  fade: 35,
+  bright: 0.5, // o tyle grzbiety są jaśniejsze, a doliny ciemniejsze
+  horizon: 1300,
+  color: '#1d7fa8',
+  opacity: 0.8,
+  epoch: 1760000000, // od tej chwili (sekundy) liczy się wspólny czas morza
+  jump: 1, // przy większej różnicy czas przeskakuje od razu, przy mniejszej dogania
+  catchUp: 0.15, // tyle sekund nadrabia na sekundę
 };
 
 // radius: promień kolizji przy skali 1. Obejmuje dolne gałęzie, żeby postać nie stała w środku korony.
@@ -59,7 +91,7 @@ export const VILLAGE = {
   z: 24 * Math.sin(VILLAGE_ANGLE),
   yaw: 90 * DEGREES - VILLAGE_ANGLE,
   seed: 77,
-  height: 0.9,
+  height: 1.25,
   flatRadius: 11.5, // tu teren jest równy
   blendRadius: 17,
   treeRadius: 12, // bliżej nie rośnie żadne losowe drzewo
@@ -90,9 +122,9 @@ export const VILLAGE = {
 };
 
 // Pomost na przedłużeniu ścieżki. start i end: metry od środka wyspy.
-export const PIER = { seed: 78, start: 37.6, end: 46.5, width: 2.1, top: 0.55 };
+export const PIER = { seed: 78, start: 38.6, end: 46.5, width: 2.1, top: 0.8 };
 
-// Łódź stoi burtą do końca pomostu, tuż za niewidzialną ścianą (46 m).
+// Łódź stoi burtą do końca pomostu.
 export const BOAT = {
   distance: 48.9,
   x: 0.4,
@@ -105,14 +137,14 @@ export const BOAT = {
   moorings: [[2.6, 0.95, 5.1], [-2.4, 0.95, 5.3]], // gdzie cumy dochodzą do burty, liczone od środka pomostu
 };
 
-// Góry za morzem. Kąty w stopniach (0 = wschód, 90 = południe), odległość i wysokość w metrach.
+// Góry za niewidzialną ścianą. Kąty w stopniach (0 = wschód, 90 = południe), odległość od środka ściany i wysokość w metrach.
 export const MOUNTAINS = {
   seed: 91,
   ranges: [
-    { angle: 5, spread: 62, peaks: 5, distance: 215, height: 62 },
-    { angle: 95, spread: 40, peaks: 3, distance: 225, height: 52 },
-    { angle: 178, spread: 50, peaks: 4, distance: 220, height: 58 },
-    { angle: 272, spread: 66, peaks: 5, distance: 215, height: 66 },
+    { angle: 5, spread: 62, peaks: 5, distance: 255, height: 78 },
+    { angle: 95, spread: 40, peaks: 3, distance: 260, height: 66 },
+    { angle: 178, spread: 50, peaks: 4, distance: 250, height: 66 },
+    { angle: 272, spread: 66, peaks: 5, distance: 255, height: 80 },
   ],
   snowLine: [0.54, 0.66], // od jakiej części wysokości leży śnieg
   rock: ['#646d80', '#586175', '#70798c'],
@@ -314,8 +346,8 @@ export const LIGHT = {
   exposure: 0.92, // razem z tone mappingiem pilnuje, żeby jasne kolory się nie przepaliły
   zenith: '#3f93d6',
   horizon: '#bfe2f3',
-  fogNear: 110,
-  fogFar: 330,
+  fogNear: 130,
+  fogFar: 720,
   shadowBlur: 0.4,
   shadowHalf: 26, // połowa boku obszaru z cieniami
 };
@@ -331,6 +363,7 @@ export const MENU_VIEW = {
 
 export const CAMERA = {
   fov: 60,
+  far: 1500,
   distance: 4.4, // na start, potem decyduje kółko myszy
   zoom: [2, 8], // najbliżej i najdalej
   zoomStep: 1.13, // tyle razy dalej albo bliżej na jeden ząbek kółka

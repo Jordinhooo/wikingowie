@@ -1,7 +1,7 @@
-// Góry za morzem: tylko dekoracja, bez kolizji. Wszystkie szczyty to jedna siatka.
+// Góry za niewidzialną ścianą: tylko dekoracja, bez kolizji. Wszystkie szczyty to jedna siatka.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MOUNTAINS } from './config.js';
+import { MOUNTAINS, WALL } from './config.js';
 import { lowPolyMaterial, paint, rng } from './lowpoly.js';
 
 const { lerp } = THREE.MathUtils;
@@ -39,7 +39,7 @@ export function createMountains(scene) {
     for (let i = 0; i < peaks; i++) {
       const share = peaks > 1 ? i / (peaks - 1) - 0.5 : 0, at = ((angle + share * spread + (random() - 0.5) * 5) * Math.PI) / 180;
       const far = distance + (random() - 0.5) * 36, tall = height * (1 - Math.abs(share) * 0.7) * (0.8 + random() * 0.35);
-      addPeak(faces, random, Math.cos(at) * far, Math.sin(at) * far, tall * (0.85 + random() * 0.3), tall);
+      addPeak(faces, random, WALL.x + Math.cos(at) * far, WALL.z + Math.sin(at) * far, tall * (0.7 + random() * 0.25), tall);
     }
   const parts = [...faces].map(([color, positions]) =>
     paint(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)), color, random));
