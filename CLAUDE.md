@@ -26,7 +26,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
-`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, tabela wyników), `sound.js` (dźwięki),
+`remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, lista graczy), `sound.js` (dźwięki),
 `keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
@@ -77,6 +77,16 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - W odległości 2,5 m pojawia się „F: wybierz broń”. F otwiera okno z 4 broniami, Esc zamyka. Otwarte okno puszcza mysz, ale nie włącza pauzy.
 - Wszystkie 4 bronie są gotowe. Broń z `ready: false` widać w oknie, ale nie da się jej jeszcze wybrać.
 
+## Wygląd interfejsu
+
+- Wszystkie okna, tabliczki, paski i przyciski są z drewna: wspólne style na początku `style.css` (klasa `.wood`, zmienne `--wood`, `--frame`, `--gold`).
+  Nowe okno dostaje klasę `.wood`, a najważniejszy przycisk `.primary` (złoty z plecionką). Nie dodawaj osobnych kolorów.
+- Nagłówki, menu i komunikaty są czcionką runiczną. Tabela pod Tab i liczby przy broniach zwykłą (`--plain`), żeby dało się je szybko przeczytać.
+- Grafiki w `public/ui` (słoje drewna, ikony broni z modeli gry) tworzy `node tools/ui-art.mjs`. Uruchom to po zmianie modelu broni.
+- Okno pod Tab: panel na środku, przyciemnione i rozmyte tło, kolumny Gracz i Ping, własny wiersz pierwszy, złoty, z dopiskiem [TY].
+  Zabójstwa i śmierci nadal są liczone i wysyłane, ale tabela ich nie pokazuje.
+- Okno broni stoi z lewej, żeby było widać chatkę, i na ten czas chowa paski życia i staminy.
+
 ## Menu
 
 - Pole nazwy (1-16 znaków, polskie litery działają), 8 kolorów z `PLAYER_COLORS`, 6 kolorów włosów z brodą, 5 kolorów skóry i obracający się podgląd wikinga.
@@ -102,7 +112,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
-- Esc: pauza z menu, ale gra trwa dalej. Tab: tabela wyników z pingiem. F przy Smiðrze: wybór broni.
+- Esc: pauza z menu, ale gra trwa dalej. Tab (przytrzymany): lista graczy z pingiem. F przy Smiðrze: wybór broni.
 - Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta. Cel to pierwszy punkt na promieniu z kamery przez kropkę (`aimPoint()` w `main.js`).
   Ciosy też celują w ten punkt, a nie prosto przed postać. Kropka robi się czerwona, gdy cios bronią białą dosięgnie przeciwnika.
 - Kamera patrzy od -85° do +85°. Nie wchodzi pod ziemię ani w ściany, tylko przybliża się do postaci.

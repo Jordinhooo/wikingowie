@@ -1,6 +1,7 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
 import { PLAYER, WEAPONS } from './config.js';
 import { HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
+import { MAX_PLAYERS } from './net.js';
 import { cleanName, parseLook } from './remote.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -123,8 +124,14 @@ export function createUI(actions, { volume, muted }) {
     card.type = 'button';
     card.dataset.weapon = key;
     card.disabled = !weapon.ready;
-    for (const [name, value] of facts(weapon)) list.append(make('dt', name), make('dd', value));
-    card.append(make('strong', weapon.name), make('span', weapon.text), list);
+    for (const [name, value] of facts(weapon)) {
+      const pair = make('div');
+      pair.append(make('dt', `${name}: `), make('dd', value));
+      list.append(pair);
+    }
+    const icon = make('img');
+    Object.assign(icon, { src: `${import.meta.env.BASE_URL}ui/weapon-${key}.webp`, alt: '', width: 320, height: 260 });
+    card.append(icon, make('strong', weapon.name), make('span', weapon.text), list);
     if (!weapon.ready) card.append(make('em', 'Smiðr jeszcze nad tym pracuje'));
     card.addEventListener('click', () => actions.onWeapon(key));
     $('#weapon-list').append(card);
@@ -293,24 +300,17 @@ export function createUI(actions, { volume, muted }) {
       $('#death-by').textContent = `Zabija Cię: ${death.killer}`;
       $('#death-time').textContent = text;
     },
-    // rows: [{ name, color, kills, deaths, ping, me }] albo null. Bez `ping` gracz nie odpowiada.
+    // rows: [{ name, ping, me }] albo null, własny gracz pierwszy. Bez `ping` gracz nie odpowiada.
     setScores(rows) {
       $('#scores').hidden = !rows;
       if (!rows) return void (shownScores = '');
       const key = JSON.stringify(rows);
       if (key === shownScores) return;
       shownScores = key;
-      const sorted = [...rows].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-      $('#scores tbody').replaceChildren(...sorted.map((p) => {
-        const row = document.createElement('tr'), name = document.createElement('td'), dot = document.createElement('i');
-        dot.style.background = PLAYER_COLORS[p.color].hex;
-        name.append(dot, p.name);
-        row.append(name, ...[p.kills, p.deaths, p.me ? '–' : p.ping === undefined ? '?' : `${p.ping} ms`].map((value) => {
-          const cell = document.createElement('td');
-          cell.textContent = value;
-          return cell;
-        }));
-        row.classList.toggle('me', Boolean(p.me));
+      $('#online').textContent = `Online: ${rows.length} / ${MAX_PLAYERS}`;
+      $('#scores tbody').replaceChildren(...rows.map((p) => {
+        const row = make('tr', '', p.me ? 'me' : '');
+        row.append(make('td', p.me ? `${p.name} [TY]` : p.name), make('td', p.me ? '–' : p.ping === undefined ? '?' : `${p.ping} ms`));
         return row;
       }));
     },

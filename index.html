@@ -11,7 +11,7 @@
   <body>
     <canvas id="game"></canvas>
 
-    <main id="menu" hidden>
+    <main id="menu" class="wood" hidden>
       <form id="home" novalidate>
         <h1>Wikingowie</h1>
         <p id="home-error" class="error" role="alert" hidden></p>
@@ -76,7 +76,7 @@
           <dt>Prawy przycisk</dt><dd>blok, przerywa też zamach</dd>
           <dt>Łuk</dt><dd>przytrzymaj lewy i puść, prawy przerywa</dd>
           <dt>F</dt><dd>rozmowa z kowalem</dd>
-          <dt>Tab</dt><dd>wyniki</dd>
+          <dt>Tab</dt><dd>lista graczy i ping</dd>
         </dl>
         <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
       </section>
@@ -120,15 +120,21 @@
       <p id="death-time"></p>
     </div>
     <div id="scores" hidden>
-      <table>
-        <thead><tr><th>Gracz</th><th>Zabójstwa</th><th>Śmierci</th><th>Ping</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <div class="wood">
+        <h2>Gracze [Tab]</h2>
+        <p id="online"></p>
+        <table>
+          <thead><tr><th>Gracz</th><th>Ping</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="close-key"><kbd>Tab</kbd> Zamknij</p>
+      </div>
     </div>
-    <div id="weapons" role="dialog" aria-labelledby="weapons-title" hidden>
+    <div id="weapons" class="wood" role="dialog" aria-labelledby="weapons-title" hidden>
+      <p class="plaque" aria-hidden="true">Bronie</p>
       <h2 id="weapons-title">Wybierz broń</h2>
       <div id="weapon-list"></div>
-      <button id="weapons-close" type="button">Zamknij (Esc)</button>
+      <button id="weapons-close" type="button" class="primary">Zamknij (Esc)</button>
     </div>
     <div id="prompt" role="status" hidden></div>
     <div id="toasts" role="status"></div>
