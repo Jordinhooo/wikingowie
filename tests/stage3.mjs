@@ -451,11 +451,13 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   await a.waitForTimeout(700);
   [anna, bruno] = [await look(a), await look(b)];
   check('śmierć', bruno.dead && bruno.deaths === 1 && anna.kills === 1 && anna.other.dead, `Anna ${anna.kills} zabójstwo, Bruno ${bruno.deaths} śmierć`);
+  // Symulacje powyżej zatrzymują stronę Bruna na kilka sekund, więc najpierw czekamy na świeży ping.
+  await a.waitForFunction(() => __game.session.pings.size === 1, null, { timeout: 6000 }).catch(() => {});
   await a.keyboard.down('Tab');
   await a.waitForTimeout(150);
   const table = (await a.innerText('#scores')).replace(/\s+/g, ' ');
   await a.keyboard.up('Tab');
-  await a.waitForTimeout(100);
+  await a.waitForSelector('#scores', { state: 'hidden', timeout: 1000 }).catch(() => {});
   check('Tab pokazuje graczy, a po puszczeniu znika', /Gracze \[Tab\] Online: 2 \/ 8 Gracz Ping Anna \[TY\]/i.test(table) && table.includes('Bruno') && await a.isHidden('#scores'), table);
   check('ping: kreska przy sobie, ms przy innych', /Anna \[TY\] –/i.test(table) && /Bruno \d+ ms/.test(table), table);
   await a.evaluate(() => { __game.session.realPing = __game.session.net.ping; __game.session.net.ping = () => new Promise(() => {}); });
