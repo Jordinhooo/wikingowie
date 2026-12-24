@@ -235,7 +235,8 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   const camera = await a.evaluate(({ hx, hz }) => {
     const { player, world, camera } = __game;
     let under = 9, inside = 0, frames = 0, worst = 0;
-    for (const [x, z] of [[0, 0], [0, 30], [0, 45.5], [20, 10], [hx - 0.8, hz + 0.6], [hx + 3, hz + 3], [-25, 5]]) for (let i = 0; i < 24; i++) {
+    for (const zoom of [2, 4.4, 8]) for (const [x, z] of [[0, 0], [0, 30], [0, 45.5], [20, 10], [hx - 0.8, hz + 0.6], [hx + 3, hz + 3], [-25, 5]]) for (let i = 0; i < 24; i++) {
+      player.zoom = zoom;
       player.placeAt(x, z, i * 0.26);
       for (const pitch of [-1.483, -1.2, -0.7, 0, 0.7, 1.2, 1.483]) {
         player.view.pitch = pitch;
@@ -247,9 +248,10 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
         frames++;
       }
     }
+    player.zoom = 4.4;
     return { under, inside, frames, worst };
   }, { hx: SMITHY.x, hz: SMITHY.z });
-  check('kamera przy ±85°: nie pod ziemią i nie w ścianie', camera.under > 0.2 && camera.inside === 0 && camera.worst < 0.01, `${camera.frames} ujęć, najniżej ${camera.under.toFixed(2)} m, patrzy dokładnie tam, gdzie mysz`);
+  check('kamera przy ±85° i każdym zoomie: nie pod ziemią i nie w ścianie', camera.under > 0.2 && camera.inside === 0 && camera.worst < 0.01, `${camera.frames} ujęć, najniżej ${camera.under.toFixed(2)} m, patrzy dokładnie tam, gdzie mysz`);
 
   const shotsAt = await a.evaluate(() => {
     const { player, arrows, camera, world } = __game, V = player.pos.constructor, out = [];
@@ -304,15 +306,15 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   await a.evaluate(() => { document.exitPointerLock(); if (document.fullscreenElement) return document.exitFullscreen(); });
   await a.waitForTimeout(400);
   const unsafe = await a.evaluate(() => ({ safe: __game.keyGuard.isSafe(), asks: !window.dispatchEvent(new Event('beforeunload', { cancelable: true })) }));
-  const order = await a.evaluate(() => document.querySelector('#volume').getBoundingClientRect().bottom < innerHeight && !document.querySelector('#pause').hidden);
+  const order = await a.evaluate(() => document.querySelector('#leave').getBoundingClientRect().bottom < innerHeight && !document.querySelector('#pause').hidden);
   check('poza pełnym ekranem pyta przed zamknięciem', !unsafe.safe && unsafe.asks);
   check('kropka w grze na środku, w menu ukryta', visible && near(dot.x, 0, 0.6) && near(dot.y, 0, 0.6) && dot.size <= 6 && await a.isHidden('#crosshair'));
-  check('suwak głośności widać od razu w menu Esc', order);
+  check('wszystkie przyciski menu Esc widać od razu', order);
   await a.screenshot({ path: `${shots}menu-esc.png` });
   const label = await a.textContent('#resume');
   await a.click('#resume');
   await a.waitForFunction(() => __game.keyGuard.isSafe() && document.pointerLockElement && !__game.ui.menuOpen);
-  check('przycisk powrotu włącza pełny ekran i blokadę od nowa', label === 'Wróć na pełny ekran' && await a.isHidden('#fullscreen'));
+  check('przycisk powrotu włącza pełny ekran i blokadę od nowa', label === 'Wróć do gry' && await a.isHidden('#fullscreen'));
   // Esc przy otwartym oknie broni zamyka też pełny ekran, a bez kliknięcia przeglądarka nie włączy go sama. Tu udajemy tę odmowę,
   // bo polecenia testu przeglądarka liczy jak kliknięcia.
   await a.evaluate(() => { const { x, z } = __game.smith.root.position; __game.player.placeAt(x - Math.sin(0.994) * 2.2, z + Math.cos(0.994) * 2.2, 2.15); });
@@ -334,7 +336,8 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   await plain.addInitScript(() => Object.defineProperty(Navigator.prototype, 'keyboard', { get: () => undefined }));
   await plain.goto(`${url}?net=local`);
   await plain.waitForFunction(() => window.__game);
-  check('bez blokady klawiatury menu każe używać C', (await plain.innerText('#home')).includes('używaj klawisza C') && (await plain.textContent('#roll-keys')) === 'C');
+  await plain.click('#home [data-open="controls"]');
+  check('bez blokady klawiatury menu każe używać C', await plain.isVisible('.ctrl-note') && await plain.isHidden('#roll-ctrl'));
   await other.close();
 
   // ---------- kowal i morze ----------

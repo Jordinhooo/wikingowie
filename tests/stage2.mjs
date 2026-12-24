@@ -24,6 +24,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   const anna = await open(context, base);
   await anna.waitForTimeout(500);
 
+  await anna.click('#home [data-open="play"]');
   await anna.click('#create');
   check('pusta nazwa: komunikat', (await anna.textContent('#home-error')).includes('Wpisz nazwę'), await anna.textContent('#home-error'));
   await anna.fill('#name', 'Żółć Łukasz');
@@ -57,6 +58,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   check('6 kolorów włosów i 5 skóry', chosen.hair === 6 && chosen.skin === 5 && chosen.names === 'Czarne,Brązowa', chosen.names);
   check('włosy zmieniają tylko głowę, a skóra głowę, szyję i dłonie', chosen.hairOn.every((b) => b === 'head') && chosen.skinOn.every((b) => b === 'chest,handL,handR,head'), `${chosen.hairOn[0]} | ${chosen.skinOn[0]}`);
   check('czcionka jest wczytana i ma wszystkie polskie znaki', chosen.font && !chosen.missing, chosen.missing ? `brakuje: ${chosen.missing}` : 'żadnego nie brakuje');
+  await anna.click('#character .back');
   await anna.click('#join');
   check('pusty kod: komunikat', (await anna.textContent('#home-error')).includes('Wpisz kod'), await anna.textContent('#home-error'));
   await anna.click('#create');
@@ -75,12 +77,17 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   const invited = await bob.evaluate(() => ({ code: document.querySelector('#code').value, primary: document.querySelector('#join').classList.contains('primary'), name: document.querySelector('#name').value }));
   check('link otwiera menu z wpisanym kodem', invited.code === code && invited.primary, `kod ${invited.code}, zapamiętana nazwa: ${invited.name}`);
   check('włosy i skóra zapamiętane', await bob.isChecked('#hairs label:nth-child(5) input') && await bob.isChecked('#skins label:nth-child(4) input'));
+  check('link otwiera od razu zakładkę „Graj”', await bob.isVisible('#join'));
+  await bob.keyboard.press('Escape');
+  await bob.click('#home [data-open="character"]');
   await bob.click('#hairs label:nth-child(2)');
   await bob.click('#skins label:nth-child(1)');
   await bob.fill('#name', 'Ewa');
   await bob.click('#colors label:nth-child(4)');
   await bob.waitForTimeout(300);
   await shot(bob, 'menu-zaproszenie');
+  await bob.click('#character .back');
+  await bob.click('#home [data-open="play"]');
   await bob.click('#join');
 
   // ---------- dwóch graczy ----------
@@ -164,9 +171,9 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await bob.waitForTimeout(300);
   await bob.keyboard.down('KeyW');
   await bob.waitForTimeout(300);
-  const paused = await bob.evaluate(() => ({ open: !document.querySelector('#pause').hidden, speed: Math.hypot(__game.player.vel.x, __game.player.vel.z), list: document.querySelector('#players').innerText }));
+  const paused = await bob.evaluate(() => ({ open: !document.querySelector('#pause').hidden, speed: Math.hypot(__game.player.vel.x, __game.player.vel.z), buttons: [...document.querySelectorAll('#pause nav button')].map((b) => b.textContent).join() }));
   await bob.keyboard.up('KeyW');
-  check('Esc otwiera menu, klawisze nie ruszają postacią', paused.open && paused.speed < 0.05, paused.list.replaceAll('\n', ', '));
+  check('Esc otwiera menu, klawisze nie ruszają postacią', paused.open && paused.speed < 0.05 && paused.buttons === 'Wróć do gry,Sterowanie,Ustawienia,Wyjdź z gry', paused.buttons);
   check('w tym czasie inni nadal widzą gracza', await seen(anna, 1, 500));
   await shot(bob, 'menu-pauza');
   await bob.click('#resume');
@@ -176,7 +183,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await bob.waitForTimeout(500);
   if (!(await bob.evaluate(() => __game.ui.menuOpen))) await bob.keyboard.press('Escape');
   await bob.click('#leave');
-  await bob.waitForSelector('#home:not([hidden])');
+  await bob.waitForSelector('#play:not([hidden])');
   check('wyjście usuwa postać u innych', await seen(anna, 0, 1500));
   check('po wyjściu menu pamięta kod', (await bob.inputValue('#code')) === code);
   await bob.click('#join');
@@ -216,7 +223,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
       remotes.receive('haker', good);
       await frame();
       const [profile] = remotes.profiles();
-      const html = document.querySelector('#players').querySelectorAll('img').length + document.querySelector('#toasts').querySelectorAll('img').length;
+      const html = document.querySelector('#toasts').querySelectorAll('img').length;
       for (let i = 0; i < 30; i++) { remotes.setProfile(`tlum${i}`, { name: `Gracz ${i}`, color: 1 }); remotes.receive(`tlum${i}`, good); }
       await frame();
       let broken = false;

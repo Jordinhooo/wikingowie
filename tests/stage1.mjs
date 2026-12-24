@@ -21,10 +21,10 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     for (const k of keys) await page.keyboard.down(k);
     await page.waitForTimeout(ms);
     const state = await page.evaluate(() => {
-      const { player, viking } = __game, w = (a) => a.getEffectiveWeight();
+      const { player, viking } = __game, { motion } = viking;
       return {
         x: player.pos.x, z: player.pos.z, speed: Math.hypot(player.vel.x, player.vel.z),
-        idle: w(viking.actions.idle), walk: w(viking.actions.walk), run: w(viking.actions.run),
+        ...motion,
       };
     });
     for (const k of keys) await page.keyboard.up(k);

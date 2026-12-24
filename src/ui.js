@@ -50,7 +50,8 @@ export function takeMessage() {
 
 // actions: { onProfile({ name, color, hair, skin }), onEnter({ name, color, hair, skin, room }), onResume(), onLeave(), onVolume(volume, muted), onWeapon(key), onCloseWeapons() }
 export function createUI(actions, { volume, muted }) {
-  const menu = $('#menu'), screens = { home: $('#home'), created: $('#created'), pause: $('#pause') };
+  const menu = $('#menu'), screens = Object.fromEntries([...menu.querySelectorAll('section')].map((section) => [section.id, section]));
+  let trail = []; // otwarte zakładki po kolei, ostatnia jest na ekranie
   const nameInput = $('#name'), codeInput = $('#code'), errorBox = $('#home-error');
   const { name: savedName, look } = loadProfile();
   let createdRoom = '', shownScores = '';
@@ -138,11 +139,31 @@ export function createUI(actions, { volume, muted }) {
   }
   $('#weapons-close').addEventListener('click', () => actions.onCloseWeapons());
 
-  function show(screen) {
-    menu.hidden = !screen;
-    for (const [name, element] of Object.entries(screens)) element.hidden = name !== screen;
+  // Kolejne ekrany od pierwszego do widocznego. Bez argumentów menu się zamyka.
+  function show(...path) {
+    trail = path;
+    menu.hidden = !path.length;
+    for (const [name, element] of Object.entries(screens)) element.hidden = name !== path.at(-1);
     menu.scrollTop = 0;
   }
+
+  // Zakładka wyżej. false, gdy to już pierwszy ekran.
+  function back() {
+    if (trail.length < 2) return false;
+    const left = trail.at(-1);
+    if (left === 'character' && cleanName(nameInput.value)) saveProfile(profile());
+    showError('');
+    show(...trail.slice(0, -1));
+    (screens[trail.at(-1)].querySelector(`[data-open="${left}"]`) ?? screens[trail.at(-1)].querySelector('button')).focus();
+    return true;
+  }
+
+  for (const button of menu.querySelectorAll('[data-open]')) button.addEventListener('click', () => {
+    showError('');
+    show(...trail, button.dataset.open);
+    (screens[button.dataset.open].querySelector('#name') ?? screens[button.dataset.open].querySelector('.back')).focus({ preventScroll: true });
+  });
+  for (const button of menu.querySelectorAll('.back')) button.addEventListener('click', back);
 
   function showError(text, input) {
     errorBox.textContent = text;
@@ -156,7 +177,8 @@ export function createUI(actions, { volume, muted }) {
   function readProfile() {
     const current = profile();
     if (!current.name) {
-      showError('Wpisz nazwę, od 1 do 16 znaków.', nameInput);
+      show(...trail, 'character');
+      showError('Wpisz nazwę, od 1 do 16 znaków, i kliknij „Wstecz”.', nameInput);
       return null;
     }
     showError('');
@@ -177,7 +199,7 @@ export function createUI(actions, { volume, muted }) {
     if (!readProfile()) return;
     createdRoom = randomCode();
     fillInvites(createdRoom);
-    show('created');
+    show(...trail, 'created');
     $('#enter').focus();
   }
 
@@ -195,9 +217,9 @@ export function createUI(actions, { volume, muted }) {
     $('#join').classList.toggle('primary', Boolean(room));
     $('#create').classList.toggle('primary', !room);
     $('#create').textContent = room ? 'Stwórz nową grę' : 'Stwórz grę';
-    showError(error);
     $('#toasts').replaceChildren(); // powiadomienia z gry, z której właśnie wyszliśmy
-    show('home');
+    show(...(room ? ['home', 'play'] : ['home'])); // link od znajomego otwiera od razu „Graj” z wpisanym kodem
+    showError(error);
     previewProfile();
   }
 
@@ -206,17 +228,11 @@ export function createUI(actions, { volume, muted }) {
     previewProfile();
   });
   codeInput.addEventListener('input', () => showError(''));
-  screens.home.addEventListener('submit', (e) => e.preventDefault());
-  screens.home.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || (e.target !== nameInput && e.target !== codeInput)) return;
-    e.preventDefault();
-    if (e.target === codeInput || codeInput.value.trim()) join();
-    else create();
-  });
+  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') back(); });
+  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
   $('#join').addEventListener('click', join);
   $('#create').addEventListener('click', create);
   $('#enter').addEventListener('click', () => enter(createdRoom));
-  $('#back').addEventListener('click', () => showHome());
   $('#resume').addEventListener('click', () => actions.onResume());
   $('#leave').addEventListener('click', () => actions.onLeave());
 
@@ -225,26 +241,24 @@ export function createUI(actions, { volume, muted }) {
     get panelSize() { return { width: menu.offsetWidth, height: menu.offsetHeight }; },
     onPanelResize: (handler) => new ResizeObserver(handler).observe(menu),
     showHome,
+    back,
     showPause() {
-      $('#resume').after($('#sound')); // głośność od razu pod ręką, bez przewijania
+      showError('');
       show('pause');
     },
     // Czy przewrót z Ctrl jest bezpieczny, czy przeglądarka mogłaby przez Ctrl+W zamknąć grę.
     setCtrlWorks(works) {
-      $('#roll-keys').textContent = works ? 'Ctrl albo C' : 'C';
+      $('#roll-ctrl').hidden = !works;
       for (const note of document.querySelectorAll('.ctrl-note')) note.hidden = works;
     },
-    // lost: pełny ekran jest możliwy, ale wyłączony. offer: gra czeka na kliknięcie, więc przycisk stoi na środku ekranu.
-    setFullscreenLost(lost, offer) {
-      const text = lost ? 'Wróć na pełny ekran' : 'Wróć do gry';
-      if ($('#resume').textContent !== text) $('#resume').textContent = text;
-      $('#fullscreen-note').hidden = !lost;
+    // Gra czeka na kliknięcie, żeby wrócić na pełny ekran: przycisk stoi na środku ekranu.
+    offerFullscreen(offer) {
       $('#fullscreen').hidden = !offer;
     },
     setWalking(walking) {
       $('#walking').hidden = !walking;
     },
-    hideMenu: () => show(null),
+    hideMenu: () => show(),
     get weaponsOpen() { return !$('#weapons').hidden; },
     openWeapons(current) {
       $('#weapons').hidden = false;
@@ -319,16 +333,10 @@ export function createUI(actions, { volume, muted }) {
       $('#hint').hidden = !text;
       $('#hint').textContent = text;
     },
-    // players: [{ name, color }], własny gracz pierwszy
-    setPlayers(room, players) {
-      $('#hud').hidden = !players.length;
-      $('#hud').textContent = `Kod: ${room}   Graczy: ${players.length}`;
-      $('#players').replaceChildren(...players.map((p) => {
-        const item = document.createElement('li'), dot = document.createElement('i');
-        dot.style.background = PLAYER_COLORS[p.color].hex;
-        item.append(dot, p.name);
-        return item;
-      }));
+    // count: liczba graczy razem z nami, 0 poza grą
+    setPlayers(room, count) {
+      $('#hud').hidden = !count;
+      $('#hud').textContent = `Kod: ${room}   Graczy: ${count}`;
     },
     toast(text, warning = false) {
       for (const old of $('#toasts').children) if (old.textContent === text) old.remove(); // bez powtórek

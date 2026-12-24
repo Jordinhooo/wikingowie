@@ -12,7 +12,18 @@ const ROLL_KEYS = ['ControlLeft', 'ControlRight', 'KeyC'], WALK_KEYS = ['ShiftLe
 const MAX_MOUSE_JUMP = 400; // większe skoki to błąd przeglądarki przy łapaniu myszy
 const RELOCK_MS = 1300;
 const LEFT = 0, MIDDLE = 1, RIGHT = 2;
+const ZOOM_KEY = 'wikingowie-kamera';
+const NOTCH = [100, 3, 1]; // jeden ząbek kółka w pikselach, liniach i stronach, zależnie od przeglądarki
 const JUMP_SPEED = Math.sqrt(2 * JUMP.gravity * JUMP.height); // tyle, żeby szczyt skoku wypadł na JUMP.height
+
+function loadZoom() {
+  try {
+    const zoom = Number(localStorage.getItem(ZOOM_KEY));
+    return zoom >= CAMERA.zoom[0] && zoom <= CAMERA.zoom[1] ? zoom : CAMERA.distance;
+  } catch {
+    return CAMERA.distance;
+  }
+}
 
 // Miejsce na brzegu najdalej od innych graczy, a gdy nikogo nie ma, losowe.
 export function pickSpawn(others) {
@@ -32,7 +43,8 @@ export function createPlayer(viking, camera, canvas, events) {
   const pos = new THREE.Vector3(), vel = { x: 0, z: 0 }, view = { yaw: 0, pitch: CAMERA.startPitch };
   const keys = new Set(), head = new THREE.Vector3(), pivot = new THREE.Vector3(), target = new THREE.Vector3(), fighter = createFighter();
   const back = new THREE.Vector3(), right = new THREE.Vector3();
-  let bodyYaw = 0, cameraDistance = CAMERA.distance, cameraSide = CAMERA.side, cameraReach = CAMERA.distance, active = false, moved = false, blockHeld = false;
+  let zoom = loadZoom(), wheelHeld = false, wheelAt = -Infinity; // wybrana odległość kamery i wciśnięcie kółka
+  let bodyYaw = 0, cameraDistance = zoom, cameraSide = CAMERA.side, cameraReach = zoom, active = false, moved = false, blockHeld = false;
   let heldBy = null; // przycisk, który trzyma zamach
   let grounded = true, onObject = false, sliding = false, riseSpeed = 0, walking = false;
   let rolling = null; // { yaw, done: przebyta część drogi 0-1 }
@@ -50,7 +62,7 @@ export function createPlayer(viking, camera, canvas, events) {
     rolling = null;
     view.yaw = bodyYaw = yaw;
     head.set(pos.x, pos.y + CAMERA.height, pos.z);
-    cameraDistance = CAMERA.distance;
+    cameraDistance = cameraReach = zoom;
     cameraSide = CAMERA.side;
   }
 
@@ -121,14 +133,14 @@ export function createPlayer(viking, camera, canvas, events) {
     heldBy = null;
     if (winding) events.onCancel();
     const direction = wantedDirection();
-    rolling = { yaw: direction ? Math.atan2(direction.x, direction.z) : view.yaw, done: 0 };
+    rolling = { yaw: direction ? Math.atan2(direction.x, direction.z) : bodyYaw, done: 0 };
     moved = true;
   }
 
   // Menu, Esc i utrata fokusu: nic nie jest wciśnięte, a zamach przepada bez ciosu.
   function releaseAll() {
     keys.clear();
-    blockHeld = false;
+    blockHeld = wheelHeld = false;
     cancelAttack();
   }
 
@@ -150,7 +162,11 @@ export function createPlayer(viking, camera, canvas, events) {
   addEventListener('blur', releaseAll);
   canvas.addEventListener('click', () => { if (active) lockMouse(); });
   document.addEventListener('mousedown', (e) => {
-    if (active && e.button === MIDDLE) e.preventDefault(); // inaczej scroll włącza autoprzewijanie
+    if (active && e.button === MIDDLE) {
+      e.preventDefault(); // inaczej kółko włącza autoprzewijanie
+      wheelHeld = true;
+      wheelAt = performance.now();
+    }
     if (!hasMouse()) return; // pierwsze kliknięcie tylko łapie mysz
     if (e.button === LEFT) pressAttack(LEFT, false);
     if (e.button === MIDDLE) pressAttack(MIDDLE, true);
@@ -161,8 +177,19 @@ export function createPlayer(viking, camera, canvas, events) {
   });
   document.addEventListener('mouseup', (e) => {
     if (e.button === RIGHT) blockHeld = false;
+    if (e.button === MIDDLE) {
+      wheelHeld = false;
+      wheelAt = performance.now();
+    }
     releaseAttack(e.button);
   });
+  // Kółko: zoom kamery. Strona się nie przewija ani nie powiększa, także z Ctrl.
+  document.addEventListener('wheel', (e) => {
+    if (active || e.ctrlKey) e.preventDefault();
+    if (!hasMouse() || wheelHeld || performance.now() - wheelAt < CAMERA.zoomPause * 1000) return;
+    zoom = clamp(zoom * CAMERA.zoomStep ** clamp(e.deltaY / NOTCH[e.deltaMode], -3, 3), ...CAMERA.zoom);
+    try { localStorage.setItem(ZOOM_KEY, zoom.toFixed(2)); } catch { /* bez zapisu też działa */ }
+  }, { passive: false });
   document.addEventListener('auxclick', (e) => { if (active && e.button === MIDDLE) e.preventDefault(); });
   document.addEventListener('contextmenu', (e) => { if (active) e.preventDefault(); });
   document.addEventListener('mousemove', (e) => {
@@ -240,6 +267,20 @@ export function createPlayer(viking, camera, canvas, events) {
     vel.z += dz * share;
   }
 
+  // Czy postać trzyma się kierunku kamery: od początku zamachu do końca ciosu, w bloku i przy łuku.
+  const acting = () => !fighter.dead && !fighter.stunned && (fighter.swing !== null || fighter.blocking);
+
+  // W akcji postać szybko staje przodem tam, gdzie kamera. Poza nią obraca się w stronę marszu, a stojąc zostaje, jak stała.
+  function turnBody(dt) {
+    if (rolling && rising() === 0) return void (bodyYaw = rolling.yaw);
+    if (fighter.dead || fighter.stunned) return;
+    if (acting()) return void (bodyYaw = wrapAngle(bodyYaw + wrapAngle(view.yaw - bodyYaw) * (1 - Math.exp(-PLAYER.actionTurnSpeed * dt))));
+    const direction = wantedDirection();
+    if (!direction) return;
+    const step = wrapAngle(Math.atan2(direction.x, direction.z) - bodyYaw) * (1 - Math.exp(-(rolling ? ROLL.riseTurn : PLAYER.turnSpeed) * dt));
+    bodyYaw = wrapAngle(bodyYaw + clamp(step, -PLAYER.turnLimit * dt, PLAYER.turnLimit * dt));
+  }
+
   function updateMovement(dt) {
     if (rolling && fighter.dead) rolling = null;
     sliding = (!grounded && riseSpeed < 0) || overlapsObject(pos); // zsuwanie trwa też chwilę po lądowaniu i przy zejściu po zboczu obok kamienia
@@ -249,7 +290,8 @@ export function createPlayer(viking, camera, canvas, events) {
       moveWithCollisions(pos, step.x, step.z, falling);
       if (fighter.roll === null) rolling = null;
     } else {
-      const direction = wantedDirection(), speed = (walking || fighter.blocking ? PLAYER.walkSpeed : PLAYER.runSpeed) * fighter.speedFactor;
+      const direction = wantedDirection(), pace = (walking ? PLAYER.walkSpeed : PLAYER.runSpeed) * fighter.speedFactor;
+      const speed = acting() ? Math.min(pace, PLAYER.walkSpeed) : pace; // zwrócona do przeciwnika postać tylko chodzi
       if (direction) moved = true;
       steer((direction?.x ?? 0) * speed, (direction?.z ?? 0) * speed, dt);
       moveWithCollisions(pos, vel.x * dt, vel.z * dt, falling);
@@ -262,8 +304,7 @@ export function createPlayer(viking, camera, canvas, events) {
     if (!fighter.dead) separateFromOthers(dt);
     updateHeight(dt);
 
-    if (rolling && rising() === 0) bodyYaw = rolling.yaw;
-    else if (!fighter.dead) bodyYaw += wrapAngle(view.yaw - bodyYaw) * (1 - Math.exp(-(rolling ? ROLL.riseTurn : PLAYER.turnSpeed) * dt));
+    turnBody(dt);
     if (inRoll && !rolling) { // z przewrotu wychodzi się najwyżej biegiem, a bez klawiszy od razu się staje
       const share = wantedDirection() ? Math.min(1, PLAYER.runSpeed / (Math.hypot(vel.x, vel.z) || 1)) : 0;
       vel.x *= share;
@@ -276,7 +317,7 @@ export function createPlayer(viking, camera, canvas, events) {
     viking.root.rotation.y = bodyYaw;
     viking.update(dt, {
       speed: Math.hypot(vel.x, vel.z),
-      moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw),
+      moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw), facing: acting(),
       swing: swing ? swingClipTime(swing) : null, heavy: Boolean(swing?.heavy), pitch: view.pitch,
       blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, roll: rolling ? fighter.roll : null, airborne: !grounded, isProtected: fighter.protected,
     });
@@ -284,7 +325,8 @@ export function createPlayer(viking, camera, canvas, events) {
 
   function updateCamera(dt) {
     const comeBack = (value, free) => Math.min(free, damp(value, free, CAMERA.returnSpeed, dt)); // przy drzewie od razu bliżej, potem płynnie z powrotem
-    cameraReach = damp(cameraReach, fighter.weapon === 'bow' && fighter.winding ? CAMERA.aimDistance : CAMERA.distance, 9, dt);
+    const lastReach = cameraReach;
+    cameraReach = damp(cameraReach, fighter.weapon === 'bow' && fighter.winding ? Math.min(zoom, CAMERA.aimDistance) : zoom, CAMERA.zoomSpeed, dt);
     head.set(pos.x, damp(head.y, (grounded && !onObject ? smoothHeightAt(pos.x, pos.z) : pos.y) + CAMERA.height, 14, dt), pos.z);
     right.set(-Math.cos(view.yaw), 0, Math.sin(view.yaw));
     pivot.copy(head);
@@ -293,7 +335,7 @@ export function createPlayer(viking, camera, canvas, events) {
     target.copy(pivot).addScaledVector(right, cameraSide);
     back.set(-Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), -Math.cos(view.yaw) * Math.cos(view.pitch));
     const free = Math.max(CAMERA.minDistance, clearDistance(target, back, cameraReach));
-    cameraDistance = comeBack(cameraDistance, free);
+    cameraDistance = comeBack(cameraDistance + Math.max(0, cameraReach - lastReach), free); // oddalanie kółkiem nie czeka na powrót zza drzewa
     camera.position.copy(target).addScaledVector(back, cameraDistance);
     camera.lookAt(target.copy(camera.position).sub(back)); // zawsze dokładnie tam, gdzie wskazuje mysz
     viking.root.visible = cameraDistance > CAMERA.hideBodyDistance;
@@ -303,6 +345,10 @@ export function createPlayer(viking, camera, canvas, events) {
     pos, vel, view, keys, fighter, placeAt, lockMouse, pressAttack, releaseAttack, cancelAttack, jump, roll,
     get sliding() { return sliding; },
     get cameraDistance() { return cameraDistance; },
+    get zoom() { return zoom; },
+    set zoom(value) { zoom = value; },
+    // Dokąd zwrócona jest postać. Kierunek kamery to view.yaw.
+    get bodyYaw() { return bodyYaw; },
     get walking() { return walking; },
     set walking(value) { walking = value; },
     // Szybkie kliknięcie: cios wychodzi sam po najkrótszym zamachu.
@@ -338,7 +384,7 @@ export function createPlayer(viking, camera, canvas, events) {
     },
     // Cios od gracza z kierunku (dx, dz). Zwraca skutek albo null.
     takeHit(heavy, dx, dz, by, power) {
-      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, view.yaw, by, power);
+      const { winding } = fighter, result = fighter.takeHit(heavy, dx, dz, bodyYaw, by, power); // blok chroni od przodu postaci, tak jak ją widać
       if (result) viking.showHit(result.blocked);
       if (winding && !fighter.winding) cancelAttack(); // ogłuszenie i śmierć opuszczają miecz
       return result;
@@ -350,7 +396,7 @@ export function createPlayer(viking, camera, canvas, events) {
     },
     // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch]
     snapshot: () => [
-      ...[pos.x, pos.z, wrapAngle(fighter.dead ? bodyYaw : view.yaw), vel.x, vel.z].map(round2),
+      ...[pos.x, pos.z, bodyYaw, vel.x, vel.z].map(round2),
       fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths,
       round2(Math.max(0, pos.y - heightAt(pos.x, pos.z))), round2(view.pitch),
     ],

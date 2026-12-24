@@ -39,6 +39,9 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Animacje: `Idle` 2,4 s, `Walk` 1,0 s, `Run` 0,64 s, `Attack` 0,85 s, `Block` 1,6 s (pętla).
 - `Attack`: zamach do 0,35 s, trafienie w 0,47 s, powrót do 0,85 s.
 - Nie ma animacji zamachu na przytrzymanie, skoku, przewrotu, trafienia ani śmierci. Są zrobione kodem:
+  - bieg: `ANIMATION.runPose` pochyla tułów o ok. 19° w przód (głowa patrzy prosto) i wzmacnia pracę rąk, naprzemiennie z nogami.
+    Włócznia i topór mają w biegu osobne ułożenie `run` w `WEAPON_MOVES`. Przenikanie broni przez ciało jest zmierzone, więc po zmianie tych liczb sprawdź je od nowa;
+  - skręt: biegnąca postać przechyla się do środka (`ANIMATION.bank`), liczone z obrotu modelu, więc tak samo u innych graczy;
   - atak: klip `Attack` do 0,35 s to zamach (lekki trwa 0,25 s, mocny 0,5 s), tam klip czeka, dopóki trzymany jest przycisk,
     a po puszczeniu gra dalej z prędkością ok. 1,4;
   - skok: podkurczone nogi w powietrzu i krótkie ugięcie kolan przy lądowaniu;
@@ -46,12 +49,12 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
     to zmierzone poprawki, które trzymają ją tuż nad ziemią, więc po zmianie ułożenia ciała trzeba je zmierzyć od nowa;
   - trafienie: krótkie odchylenie do tyłu i błysk koloru (0,15 s);
   - śmierć: przewrócenie całego modelu na plecy w 0,6 s.
-- Nogi i biodra klipów `Walk` i `Run` liczy przy starcie `gait.js` z toru stóp w `ANIMATION.gait`. W modelu biodra opadały dwa razy na krok
-  i postać podskakiwała. `walkStride` i `runStride` muszą pasować do toru: stopa na ziemi cofa się z prędkością biegu, więc się nie ślizga.
+- Nogi i biodra w chodzie i biegu liczy co klatkę `gait.js` z toru stóp w `ANIMATION.gait`, a nie klipy modelu. Tor obraca się w stronę ruchu,
+  więc stopy nie ślizgają się też przy chodzeniu bokiem i tyłem. W modelu biodra opadały dwa razy na krok i postać podskakiwała. `walkStride` i `runStride` muszą pasować do toru: stopa na ziemi cofa się z prędkością biegu, więc się nie ślizga.
 - Postać i kamerę rysujemy na `smoothHeightAt()` (teren bez ostrych krawędzi trójkątów), a zasady gry liczą `heightAt()`.
 - Atak i blok w ruchu: podziel każdy klip na dwie warstwy i odtwarzaj je niezależnie.
   Dolna warstwa to ścieżki pasujące do `/^(hips|legL|legR|shinL|shinR|footL|footR)\./`, górna to cała reszta.
-  Przykład: nogi z `Run` + góra z `Attack`. Przejścia `crossFade` ok. 0,12 s.
+  Przykład: nogi z `gait.js` + góra z `Attack`. Przejścia `crossFade` ok. 0,12 s.
 
 ## Mapa
 
@@ -96,11 +99,15 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Menu
 
-- Pole nazwy (1-16 znaków, polskie litery działają), 8 kolorów z `PLAYER_COLORS`, 6 kolorów włosów z brodą, 5 kolorów skóry i obracający się podgląd wikinga.
+- Menu główne i menu Esc to przyciski (`data-open`), a każdy otwiera zakładkę z „Wstecz”. Esc też cofa. Otwarte zakładki po kolei trzyma `trail` w `ui.js`.
+  Główne: Graj, Postać, Sterowanie, Ustawienia. Esc: Wróć do gry, Sterowanie, Ustawienia, Wyjdź z gry, a pod nimi kod i link do gry.
+- Opis klawiszy jest tylko w zakładce „Sterowanie” (`#controls` w `index.html`). Po zmianie klawiszy popraw ją. Ma się mieścić bez przewijania w oknie 1280 x 720.
+- Postać: pole nazwy (1-16 znaków, polskie litery działają), 8 kolorów z `PLAYER_COLORS`, 6 kolorów włosów z brodą, 5 kolorów skóry i obracający się podgląd wikinga.
 - Czcionka w całej grze, także nad głowami, to `public/fonts/runy.woff2` (Caesar Dressing na licencji OFL z dorobionymi polskimi literami i czytelniejszą ósemką,
   dlatego pod inną nazwą). Ma tylko jedną grubość. Kod gry i link są zwykłą czcionką, żeby dało się je przepisać co do znaku.
   Napisy na canvasie wymagają wcześniejszego `loadTagFont()`.
-- „Stwórz grę” losuje kod z 5 znaków i pokazuje link `?room=KOD` z przyciskiem „Kopiuj link”. Link otwiera menu z wpisanym kodem.
+- „Stwórz grę” losuje kod z 5 znaków i pokazuje link `?room=KOD` z przyciskiem „Kopiuj link”. Link otwiera od razu zakładkę „Graj” z wpisanym kodem.
+  Bez nazwy gra otwiera „Postać” i o nią prosi.
 - Nazwę i kolory zapamiętaj w `localStorage` (w try/catch).
 - Dwie osoby mogą mieć ten sam kolor.
 - Nazwa i pasek życia wiszą nad innymi graczami i zawsze są zwrócone do kamery. Własne życie i stamina są na dole ekranu. Nazwy od innych graczy przycinaj do 16 znaków
@@ -108,14 +115,18 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Sterowanie
 
-- WASD ruch względem kamery, mysz obraca kamerę (pointer lock, widok zza pleców), postać patrzy tam gdzie kamera.
+- WASD ruch względem kamery, mysz obraca kamerę dookoła postaci (pointer lock). Kierunek kamery to `view.yaw`, a postaci `bodyYaw`.
+  Stojąca postać nie obraca się z kamerą, a idąca płynnie obraca się w stronę marszu, także bokiem i tyłem do kamery.
+- W zamachu, ciosie, bloku i przy łuku (`acting()`) postać szybko staje przodem tam, gdzie kamera, i do końca akcji najwyżej chodzi (2,2 m/s), także bokiem i tyłem.
+- Obrót kółka: zoom kamery 2-8 m (`CAMERA.zoom`), zapamiętany w `localStorage`. Przy wciśniętym kółku i 0,2 s po nim obrót jest pomijany.
+  Strona się nie przewija ani nie powiększa. Napięty łuk przybliża kamerę najwyżej do 2,6 m.
 - Shift przełącza chód i bieg jednym kliknięciem (przytrzymanie nic więcej nie zmienia). Przy chodzie widać ikonę obok pasków.
-- Ctrl albo C: przewrót w stronę trzymanych WASD, bez nich do przodu.
+- Ctrl albo C: przewrót w stronę trzymanych WASD, bez nich tam, gdzie zwrócona jest postać.
 - Prędkość zmienia się o stałą wartość na sekundę (`PLAYER.acceleration`, `braking`, `turning`), pełny bieg po ok. 0,23 s.
 - Ctrl+W nie może zamknąć gry: wejście do gry włącza pełny ekran, a po nim `navigator.keyboard.lock()` (bez Esc). Wyjście z pełnego ekranu
-  otwiera menu z przyciskiem „Wróć na pełny ekran”, który włącza blokadę od nowa. Bez kliknięcia przeglądarka na to nie pozwala. Bez blokady
+  otwiera menu, a „Wróć do gry” włącza pełny ekran i blokadę od nowa. Bez kliknięcia przeglądarka na to nie pozwala. Bez blokady
   (Firefox, Safari, poza pełnym ekranem) przeglądarka pyta przed zamknięciem, a menu każe używać C.
-- Lewy przycisk: lekki atak. Wciśnięcie scrolla: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
+- Lewy przycisk: lekki atak. Wciśnięcie kółka: mocny atak. Klawisz `E`: też mocny atak (dla laptopów).
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
@@ -134,7 +145,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 | Obrażenia | 15 | 35 |
 | Koszt staminy | 15 | 40 |
 | Najkrótszy zamach | 0,25 s | 0,5 s |
-| Ruch w czasie zamachu | 60% | 40% |
+| Ruch w czasie zamachu | chód, 2,2 m/s | 40% biegu |
 | Po puszczeniu: trafienie / koniec | 0,09 s / 0,36 s | 0,09 s / 0,36 s |
 | Zasięg / kąt | 2,0 m / 100° | 2,4 m / 120° |
 | Odrzut trafionego | 0,6 m | 1,4 m |
@@ -148,7 +159,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Zamach przepada bez ciosu i bez kosztu przez: prawy przycisk, ogłuszenie, śmierć, Esc i utratę fokusu okna.
   Wyprowadzonego ciosu nie da się cofnąć.
 - Stamina wraca 25/s po 0,8 s bez wydawania, a przy trzymanym bloku 8/s.
-- Blok działa tylko od przodu (140°) i tylko na ziemi, chód 2,2 m/s zamiast biegu 5 m/s.
+- Blok działa tylko od przodu postaci (`bodyYaw`, 140°) i tylko na ziemi, chód 2,2 m/s zamiast biegu 5 m/s.
 - Zablokowany cios odrzuca ATAKUJĄCEGO od blokującego i przez 0,3 s nie może on zacząć ataku. Blokujący stoi w miejscu.
 - Gdy staminy nie starcza na zablokowanie: przełamanie gardy, pełne obrażenia, odrzut broniącego się i 0,9 s ogłuszenia.
 - Odrzut to prędkość gasnąca wykładniczo (współczynnik 6/s), dodawana do ruchu. Musi uwzględniać kolizje. Ma być lekki, bez utraty sterowania.
@@ -203,7 +214,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 
 - Liczone w kodzie w `sound.js` (warstwy szumu i tonów), bez plików. Głośności i odległości są w `SOUND` w `config.js`.
 - Własną postać słychać pośrodku, innych z kierunku i odległości. Kroki zależą od podłoża (`surfaceAt`, na pomoście i skrzyniach drewno), fale od odległości do brzegu.
-- Kowadło słychać do 10 m (`SOUND.reach`), im bliżej, tym głośniej, w chwili uderzenia młota. Suwak głośności jest w menu Esc.
+- Kowadło słychać do 10 m (`SOUND.reach`), im bliżej, tym głośniej, w chwili uderzenia młota. Suwak głośności jest w zakładce „Ustawienia”.
 - Przeglądarka pozwala grać dopiero po pierwszym kliknięciu. W ukrytej karcie dźwięk milknie.
 - `__game.sound.log` zapisuje w trybie deweloperskim, co i kiedy zagrało, bo w testach nic nie słychać.
 
@@ -211,7 +222,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 
 - Każdy gracz sam liczy swoją pozycję, życie, staminę, zabójstwa i śmierci. Wyjście dowolnej osoby nie przerywa gry.
 - 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch])`, liczby zaokrąglone do 2 miejsc.
-  `lift` to wysokość stóp nad ziemią, `pitch` to patrzenie w górę (ujemne) i w dół. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
+  `yaw` to kierunek postaci, a nie kamery. `lift` to wysokość stóp nad ziemią, `pitch` to patrzenie w górę (ujemne) i w dół. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
 - Zdarzenia przez `sendEvent`:
   - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
     żeby inni widzieli to od razu;
@@ -236,7 +247,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, a w `view.mjs` menu, zoom, obracanie i bieg), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Na baterii Chrome obcina każdą stronę do 30 FPS i testy płynności nie przechodzą. Podłącz ładowarkę albo ustaw `FULL_FPS=1`.
 - Pełny ekran jest w testach wyłączony (dwie karty naraz potrafią wywrócić Chrome bez okna). Sprawdza go tylko `moves.mjs`.
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.

@@ -136,6 +136,7 @@ await runTest(5240, async ({ browser, url, check, watch }) => {
   check('wyciszenie', Math.max(...loud.muted) < 0.001);
 
   await a.evaluate(() => { document.exitPointerLock(); __game.ui.showPause(); });
+  await a.click('#pause [data-open="settings"]');
   await a.locator('#volume').fill('30');
   await a.locator('#muted').check();
   a.once('dialog', (dialog) => dialog.accept()); // pytanie przed zamknięciem gry

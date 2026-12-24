@@ -253,7 +253,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
   await a.keyboard.up('KeyW');
   await a.evaluate(() => __game.player.cancelAttack());
   await a.keyboard.up('KeyE');
-  check('zamach zwalnia', near(lightSpeed, 3, 0.1) && near(heavySpeed, 2, 0.1), `lekki ${lightSpeed.toFixed(1)} m/s, mocny ${heavySpeed.toFixed(1)} m/s zamiast 5`);
+  check('zamach zwalnia', near(lightSpeed, 2.2, 0.1) && near(heavySpeed, 2, 0.1), `lekki ${lightSpeed.toFixed(1)} m/s, mocny ${heavySpeed.toFixed(1)} m/s zamiast 5`);
 
   for (const [name, down, up] of [
     ['scroll', () => a.mouse.down({ button: 'middle' }), () => a.mouse.up({ button: 'middle' })],

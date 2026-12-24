@@ -4,19 +4,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL } from './config.js';
 import { BODY_PARTS } from './combat.js';
-import { makeGait } from './gait.js';
+import { createGait } from './gait.js';
 import { PLAYER_COLORS, SKIN_COLORS, markLook, recolor } from './lowpoly.js';
 import { BOW_POSE, BOW_STRING, FIST_GRIP, WEAPON_MODELS, WEAPON_MOVES, makeArrow, makeBowGrip, makeBowLimb, makeFist, makeQuiver } from './weapons.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
-const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0), FRONT = new THREE.Vector3(0, 0, 1);
 const LOWER_BODY = /^(hips|legL|legR|shinL|shinR|footL|footR)\./;
 const HURT_FLASH = new THREE.Color('#d92f1c'), BLOCK_FLASH = new THREE.Color('#46606e');
 // Układ broni w dłoni: ostrze (Y modelu) w przód dłoni, przód topora (X) w stronę ciosu.
 const IN_HAND = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0));
 const weaponGeometries = {};
 const weaponGeometry = (key) => (weaponGeometries[key] ??= WEAPON_MODELS[key]().applyMatrix4(IN_HAND));
-let model = null, layers = null;
+let model = null, layers = null, gait = null;
 
 // Części łucznika są wspólne dla wszystkich graczy.
 const shared = {};
@@ -35,9 +35,10 @@ export async function loadVikingModel() {
   model = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}viking.glb`);
   markLook(model.scene.getObjectByName('Body'));
   layers = { lower: {}, upper: {} };
-  for (const clip of model.animations) {
-    const { name, duration, tracks } = clip, key = name.toLowerCase();
-    layers.lower[key] = new THREE.AnimationClip(`${name}-lower`, duration, ANIMATION.gait[key] ? makeGait(key, clip, model.scene) : tracks.filter((t) => LOWER_BODY.test(t.name)));
+  gait = createGait(Object.fromEntries(model.animations.map((clip) => [clip.name.toLowerCase(), clip])), model.scene);
+  for (const { name, duration, tracks } of model.animations) {
+    const key = name.toLowerCase();
+    if (!ANIMATION.gait[key]) layers.lower[key] = new THREE.AnimationClip(`${name}-lower`, duration, tracks.filter((t) => LOWER_BODY.test(t.name))); // chód i bieg nóg liczy gait.js
     layers.upper[key] = new THREE.AnimationClip(`${name}-upper`, duration, tracks.filter((t) => !LOWER_BODY.test(t.name)));
   }
 }
@@ -161,7 +162,9 @@ export function createViking(look) {
   const clean = bones.map((bone) => bone.quaternion.clone()), cleanHips = hips.position.clone();
   const turn = new THREE.Quaternion(), lean = new THREE.Euler();
   const approach = (value, target, step) => value + clamp(target - value, -step, step);
-  let phase = 0, legTurn = 0, shownSpeed = 0, time = 0;
+  const steps = { hips: new THREE.Vector3(), turn: new THREE.Quaternion(), legs: [0, 1].map(() => [0, 1, 2].map(() => new THREE.Quaternion())) };
+  const along = { x: 0, z: 1 }; // kierunek kroków względem bioder
+  let phase = 0, legTurn = 0, shownSpeed = 0, time = 0, moving = 0, running = 0, curled = 0, bank = 0, lastYaw = null;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
   let air = 0, landLeft = 0, wasAirborne = false, wasRolling = false, backwards = false;
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
@@ -262,10 +265,11 @@ export function createViking(look) {
   function poseWeapon(dt, swing, heavySwing, pitch) {
     if (!moves) return;
     if (moves.bow) return poseArcher(dt, swing, pitch);
-    const target = swing !== null ? frameAt((heavySwing && moves.heavy) || moves.light, swing) : guard > 0 && moves.block ? moves.block : moves.hold;
+    const carry = running * (1 - strike) * (1 - guard), { run } = moves; // w biegu broń trzyma się równo, a ręce pracują
+    const target = swing !== null ? frameAt((heavySwing && moves.heavy) || moves.light, swing) : guard > 0 && moves.block ? moves.block : running > 0.3 ? run : moves.hold;
     // Cios jedzie dokładnie po torze, a przejścia między postawami są łagodne.
     setArms(target, 1 - Math.exp(-dt / (swing !== null && swing > ANIMATION.attackClip.windup ? 0.012 : 0.05)));
-    const weight = moves.twoHanded ? 1 : strike;
+    const weight = moves.twoHanded ? 1 : Math.max(strike, carry), beat = armBeat() * carry;
     if (weight === 0) return;
     spine.quaternion.premultiply(turn.setFromAxisAngle(SIDE, arms.lean * weight));
     chest.quaternion.premultiply(turn.setFromAxisAngle(UP, arms.twist * weight));
@@ -273,9 +277,9 @@ export function createViking(look) {
     root.updateMatrixWorld(true);
     root.getWorldQuaternion(rootTurn);
     const sway = moves.twoHanded ? 0.018 * Math.sin(phase * Math.PI * 4) * clamp(shownSpeed / PLAYER.walkSpeed, 0, 1) : 0;
-    goal.copy(arms.hand).applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
+    goal.copy(arms.hand).addScaledVector(point.set(...run.handSway), beat).applyQuaternion(rootTurn).add(point.setFromMatrixPosition(chest.matrixWorld));
     goal.y += sway;
-    shaft.copy(arms.shaft).normalize().applyQuaternion(rootTurn);
+    shaft.copy(arms.shaft).addScaledVector(point.set(...run.shaftSway), beat).normalize().applyQuaternion(rootTurn);
     edge.copy(arms.axis).applyQuaternion(rootTurn).cross(shaft).normalize();
     reach(armR, forearmR, handR, goal, point.set(-0.7, -0.6, -0.4).applyQuaternion(rootTurn), weight);
     across.crossVectors(shaft, edge); // dłoń: +Z wzdłuż trzonka, -Y w stronę ostrza
@@ -322,7 +326,7 @@ export function createViking(look) {
     root.updateMatrixWorld(true);
 
     // Łuk: w strzale pionowo i grzbietem do celu, niesiony ukośnie. Ręka z łukiem kołysze się w rytm kroków.
-    const pace = clamp(shownSpeed / PLAYER.runSpeed, 0, 1), sway = Math.sin(phase * 2 * Math.PI) * pace, [ahead, up, tilt] = BOW_POSE.swing;
+    const pace = clamp(shownSpeed / PLAYER.runSpeed, 0, 1), sway = -armBeat() * pace, [ahead, up, tilt] = BOW_POSE.swing;
     line.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(rootTurn);
     turn.setFromAxisAngle(SIDE, sway * tilt + 0.012 * Math.sin(time * 1.7));
     const [cant, cantDown] = BOW_POSE.cant; // górny koniec w lewo, dolny odsuwa się od tułowia i nóg
@@ -400,8 +404,11 @@ export function createViking(look) {
 
   const listeners = { onMove: null }; // onMove('step' | 'jump' | 'land' | 'roll', siła 0-1)
 
-  function setWeights(moving, running) {
-    const still = 1 - moving, calm = 1 - strike;
+  // Praca rąk w rytm kroków: 1, gdy prawa jest najdalej z przodu, -1, gdy lewa.
+  const armPhase = () => (phase + ANIMATION.runPose.early * running) % 1, armBeat = () => Math.cos(armPhase() * 2 * Math.PI);
+
+  function setWeights() {
+    const still = 1 - moving;
     // Klipy ciosu i bloku górą ciała są dla miecza i tarczy, inne bronie układają ramiona kodem.
     const cut = moves ? 0 : strike, cover = moves?.twoHanded ? 0 /* bez tarczy */ : (1 - cut) * guard, rest = 1 - cut - cover;
     upper.attack.setEffectiveWeight(cut);
@@ -409,13 +416,29 @@ export function createViking(look) {
     upper.idle.setEffectiveWeight(rest * still);
     upper.walk.setEffectiveWeight(rest * moving * (1 - running));
     upper.run.setEffectiveWeight(rest * moving * running);
-    // Nogi w miejscu biorą postawę z ciosu lub bloku, a w ruchu zawsze idą albo biegną.
+    // Nogi w miejscu biorą postawę z ciosu lub bloku, a w ruchu przykrywają je kroki z poseSteps().
     const lunge = moves?.bow ? 0 : strike; // łucznik stoi spokojnie, bokiem do celu
-    lower.attack.setEffectiveWeight(still * lunge);
-    lower.block.setEffectiveWeight(still * calm * guard);
-    lower.idle.setEffectiveWeight(still * (1 - lunge) * (1 - guard));
-    lower.walk.setEffectiveWeight(moving * (1 - running));
-    lower.run.setEffectiveWeight(moving * running);
+    lower.attack.setEffectiveWeight(lunge);
+    lower.block.setEffectiveWeight((1 - lunge) * guard);
+    lower.idle.setEffectiveWeight((1 - lunge) * (1 - guard));
+  }
+
+  // Nogi w ruchu oraz pochylenie i praca rąk w biegu.
+  function poseSteps() {
+    if (moving === 0) return;
+    const { lean: leans, swing, elbow: elbows, out } = ANIMATION.runPose, bent = running * (1 - curled), free = bent * (1 - strike) * (1 - guard), beat = armBeat();
+    gait(steps, phase, running, along, leans[0] * bent);
+    hips.position.lerp(steps.hips, moving);
+    hips.quaternion.slerp(steps.turn, moving);
+    [[legL, shinL, footL], [legR, shinR, footR]].forEach((leg, i) => leg.forEach((bone, j) => bone.quaternion.slerp(steps.legs[i][j], moving)));
+    [spine, chest, head].forEach((bone, i) => bone.quaternion.premultiply(turn.setFromAxisAngle(SIDE, leans[i + 1] * bent)));
+    // Prawa ręka idzie w przód razem z lewą nogą.
+    armR.quaternion.premultiply(turn.setFromAxisAngle(SIDE, -swing[0] * beat * free));
+    armL.quaternion.premultiply(turn.setFromAxisAngle(SIDE, swing[1] * beat * free));
+    armR.quaternion.premultiply(turn.setFromAxisAngle(FRONT, -out[0] * free));
+    armL.quaternion.premultiply(turn.setFromAxisAngle(FRONT, out[1] * free));
+    forearmR.quaternion.premultiply(turn.setFromAxisAngle(SIDE, elbows[0] * free));
+    forearmL.quaternion.premultiply(turn.setFromAxisAngle(SIDE, elbows[1] * free));
   }
 
   // W powietrzu nogi są podkurczone, po lądowaniu kolana uginają się na chwilę, a stopy zostają na ziemi.
@@ -467,8 +490,8 @@ export function createViking(look) {
     // Gdzie teraz jest łuk w dłoni.
     bowPosition: (out) => bow.getWorldPosition(out),
     listeners,
-    actions: lower,
-    upperActions: upper,
+    // Ile w ruchu nóg jest teraz stania, chodu i biegu. Razem 1.
+    get motion() { return { idle: 1 - moving, walk: moving * (1 - running), run: moving * running }; },
     setLook,
     setName,
     setWeapon,
@@ -489,9 +512,10 @@ export function createViking(look) {
       mixer.stopAllAction();
       root.traverse((o) => o.skeleton?.dispose());
     },
-    // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo),
+    // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo). Liczy się tylko przy `facing`,
+    // czyli gdy postać trzyma się kierunku kamery i chodzi także bokiem i tyłem. Bez tego sama obraca się tam, dokąd idzie.
     // pitch: patrzenie w górę (ujemne) i w dół, swing: chwila klipu Attack albo null, heavy: czy to mocny cios. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
-    update(dt, { speed = 0, moveAngle = 0, swing = null, heavy = false, pitch = 0, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false } = {}) {
+    update(dt, { speed = 0, moveAngle = 0, facing = false, swing = null, heavy = false, pitch = 0, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false } = {}) {
       time += dt;
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.speedBlend, dt);
@@ -499,15 +523,20 @@ export function createViking(look) {
       raised = archer ? approach(raised, swing === null || dead || roll !== null ? 0 : 1, dt / (swing === null ? ANIMATION.bow.lowerTime : ANIMATION.bow.raiseTime)) : 0;
       guard = approach(guard, blocking && !dead ? 1 : 0, blend);
       dizzy = approach(dizzy, stunned && !dead ? 1 : 0, blend);
-      const moving = Math.sqrt(clamp(shownSpeed / PLAYER.walkSpeed, 0, 1)); // wolniej niż chód: i krótsze, i rzadsze kroki
-      const running = clamp((shownSpeed - PLAYER.walkSpeed) / (PLAYER.runSpeed - PLAYER.walkSpeed), 0, 1);
-      setWeights(moving, running);
+      moving = Math.sqrt(clamp(shownSpeed / PLAYER.walkSpeed, 0, 1)); // wolniej niż chód: i krótsze, i rzadsze kroki
+      running = clamp((shownSpeed - PLAYER.walkSpeed) / (PLAYER.runSpeed - PLAYER.walkSpeed), 0, 1);
+      curled = approach(curled, roll === null ? 0 : 1, blend); // przewrót ma własne ułożenie ciała
+      setWeights();
 
       // Przy cofaniu nogi idą od tyłu, przy ruchu bokiem biodra skręcają w stronę marszu.
-      if (speed > 0.3) backwards = Math.abs(moveAngle) > ANIMATION.backwards[backwards ? 0 : 1];
-      const legAngle = backwards ? moveAngle - Math.sign(moveAngle) * Math.PI : moveAngle;
+      if (!facing) backwards = false;
+      else if (speed > 0.3) backwards = Math.abs(moveAngle) > ANIMATION.backwards[backwards ? 0 : 1];
+      const legAngle = !facing ? 0 : backwards ? moveAngle - Math.sign(moveAngle) * Math.PI : moveAngle;
       const wantedTurn = speed > 0.3 && !dead ? clamp(legAngle, -ANIMATION.maxLegTurn, ANIMATION.maxLegTurn) : ANIMATION.bow.hipTurn * smoothstep(raised, ...BOW_POSE.order.body);
       legTurn = damp(legTurn, wantedTurn, 1 / ANIMATION.blendTime, dt);
+      const rest = speed > 0.3 ? legAngle - legTurn : 0;
+      along.x = damp(along.x, Math.sin(rest), 2 / ANIMATION.blendTime, dt);
+      along.z = damp(along.z, Math.cos(rest), 2 / ANIMATION.blendTime, dt);
 
       const stride = lerp(ANIMATION.walkStride * Math.max(0.2, moving), ANIMATION.runStride, running);
       const lastPhase = phase;
@@ -515,11 +544,8 @@ export function createViking(look) {
       // Stopy dotykają ziemi na początku i w połowie cyklu.
       if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !dead && roll === null)
         listeners.onMove?.('step', clamp(shownSpeed / PLAYER.runSpeed, 0.4, 1));
-      for (const layer of [lower, upper]) {
-        layer.walk.time = phase * layer.walk.getClip().duration;
-        layer.run.time = phase * layer.run.getClip().duration;
-        if (swing !== null) layer.attack.time = Math.min(swing, layer.attack.getClip().duration - 0.001);
-      }
+      for (const action of [upper.walk, upper.run]) action.time = armPhase() * action.getClip().duration;
+      if (swing !== null) for (const { attack } of [lower, upper]) attack.time = Math.min(swing, attack.getClip().duration - 0.001);
 
       // Mikser pomija kości, których klip nie zmienił, więc przed nim cofamy własne poprawki.
       bones.forEach((bone, i) => bone.quaternion.copy(clean[i]));
@@ -527,6 +553,8 @@ export function createViking(look) {
       mixer.update(dt);
       bones.forEach((bone, i) => clean[i].copy(bone.quaternion));
       cleanHips.copy(hips.position);
+      poseSteps();
+      if (!moves?.twoHanded) forearmL.quaternion.slerp(turn.identity(), ANIMATION.guardPose.elbow * guard);
       poseJump(dt, airborne && !dead && roll === null);
       const rolled = poseRoll(dead ? null : roll);
       hips.quaternion.premultiply(turn.setFromAxisAngle(UP, legTurn));
@@ -545,6 +573,11 @@ export function createViking(look) {
       fall = dead ? Math.min(1, fall + dt / ANIMATION.fallTime) : 0;
       root.rotation.x = -(Math.PI / 2) * fall * fall;
       root.position.y += ANIMATION.lieHeight * fall * fall;
+      // W skręcie biegnąca postać przechyla się do środka zakrętu.
+      const { rotation } = root, turned = lastYaw === null || dt === 0 ? 0 : Math.atan2(Math.sin(rotation.y - lastYaw), Math.cos(rotation.y - lastYaw)) / dt;
+      lastYaw = rotation.y;
+      bank = damp(bank, clamp(turned * shownSpeed * ANIMATION.bank.factor, -ANIMATION.bank.max, ANIMATION.bank.max) * running, ANIMATION.bank.speed, dt);
+      rotation.z = dead || rolled ? 0 : -bank;
       if (rolled) { // pełny obrót wokół środka ciała, a nie wokół stóp
         const { center, low } = ANIMATION.roll, { tumble, tuck, rise } = rolled, lift = rise > 0 ? ANIMATION.roll.riseLift : ANIMATION.roll.lift, angle = 2 * Math.PI * tumble * tumble * (3 - 2 * tumble), yaw = root.rotation.y;
         const at = (rise || tumble) * (lift.length - 1), i = Math.min(lift.length - 2, Math.floor(at)); // zwinięte ciało nie jest kołem, lift trzyma je tuż nad ziemią

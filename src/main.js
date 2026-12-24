@@ -111,7 +111,7 @@ async function start() {
   // ---------- pokój ----------
 
   function showPlayers() {
-    ui.setPlayers(session?.room ?? '', session ? [session.profile, ...remotes.profiles()] : []);
+    ui.setPlayers(session?.room ?? '', session ? 1 + remotes.profiles().length : 0);
   }
 
   // Mierzymy przez całą grę, a nie dopiero po otwarciu tabeli, żeby liczby były w niej od razu.
@@ -463,12 +463,12 @@ async function start() {
 
   function updateHint() {
     const free = document.pointerLockElement !== canvas, offer = Boolean(session) && !ui.menuOpen && !ui.weaponsOpen && free && keyGuard.lost;
-    ui.setFullscreenLost(keyGuard.lost, offer);
+    ui.offerFullscreen(offer);
     if (offer) return ui.setHint('');
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (free) ui.setHint('Kliknij, żeby złapać mysz');
     else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała opada, więc w daleki cel mierz wyżej.');
-    else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, scroll lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
+    else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, wciśnięte kółko lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
     else ui.setHint('');
   }
 
@@ -480,6 +480,7 @@ async function start() {
   addEventListener('keydown', (e) => {
     // Esc przy złapanej myszy obsługuje przeglądarka, a menu otwiera się w pointerlockchange.
     if (e.code === 'Escape' && ui.weaponsOpen) return closeWeapons();
+    if (e.code === 'Escape' && ui.menuOpen && !e.repeat && ui.back()) return;
     if (e.code === 'KeyF' && !e.repeat && nearSmith() && !ui.menuOpen && !ui.weaponsOpen) return openWeapons();
     if (e.code !== 'Escape' || !session || document.pointerLockElement || performance.now() - unlockedAt < 300) return;
     if (ui.menuOpen) resume();

@@ -100,6 +100,8 @@ export const WEAPON_MODELS = { spear: makeSpear, axe: makeAxe };
 const pose = (t, hand, shaft, { axis = [1, 0, 0], gap = 0.22, twist = 0, lean = 0 } = {}) => ({ t, hand, shaft, axis, gap, twist, lean });
 
 const AXE_HOLD = [[-0.08, 0.06, 0.34], [-0.3, 0.9, 0.3], { twist: -0.15 }], CHOP = [0.55, 0.8, 0.2];
+// Broń niesiona w biegu. handSway i shaftSway: o tyle dłoń i drzewce wychylają się w rytm kroków (prawa ręka w przód razem z lewą nogą).
+const carried = (hand, shaft, handSway, shaftSway, more) => ({ ...pose(0, hand, shaft, more), handSway, shaftSway });
 const SPEAR_REST = [[-0.3, -0.1, 0.12], [0, 0.35, 0.95], {}];
 
 // Łucznik liczy ręce od policzka i celu, a nie z toru dłoni.
@@ -124,6 +126,7 @@ export const WEAPON_MOVES = {
   spear: {
     twoHanded: false,
     hold: pose(0, ...SPEAR_REST),
+    run: carried([-0.4, -0.24, 0.1], [0, 0.14, 1], [0, 0.03, 0.17], [0, 0.05, 0]),
     light: [
       pose(0, ...SPEAR_REST), pose(0.35, [-0.36, 0.02, -0.1], [0.06, 0.05, 1], { twist: -0.5, lean: -0.04 }),
       pose(0.47, [-0.17, 0.12, 0.52], [0.02, 0.02, 1], { twist: 0.45, lean: 0.14 }), pose(0.58, [-0.17, 0.12, 0.5], [0.02, 0.02, 1], { twist: 0.4, lean: 0.12 }),
@@ -138,6 +141,7 @@ export const WEAPON_MOVES = {
   axe: {
     twoHanded: true,
     hold: pose(0, ...AXE_HOLD),
+    run: carried([-0.14, 0, 0.37], [-0.45, 0.8, 0.4], [0.04, 0.03, 0.06], [0.22, 0, 0.1], { twist: -0.1 }),
     block: pose(0, [-0.25, 0.2, 0.36], [-1, 0.3, 0.05], { gap: 0.46 }),
     light: [
       pose(0, ...AXE_HOLD), pose(0.35, [-0.26, 0.36, 0.14], [-0.5, 0.5, -0.7], { axis: CHOP, twist: -0.65 }),

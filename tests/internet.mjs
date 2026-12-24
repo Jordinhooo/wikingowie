@@ -105,7 +105,7 @@ await runTest(5220, async ({ browser, url, check, watch }) => {
   for (let i = 0; i < 4; i++) {
     await b.evaluate(() => { __game.leave(); });
     if (!(await seen(a, 0, 12000))) { returns.push('postać nie zniknęła'); break; }
-    await b.waitForFunction(() => window.__game && !__game.session && !document.querySelector('#home').hidden);
+    await b.waitForFunction(() => window.__game && !__game.session && !document.querySelector('#menu').hidden);
     const back = Date.now();
     await b.evaluate((room) => __game.enter({ name: 'Drugi', color: 2, room }), room);
     returns.push((await seen(a, 1, 15000)) ? `${((Date.now() - back) / 1000).toFixed(1)} s` : 'nieudany');

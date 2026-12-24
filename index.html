@@ -12,15 +12,45 @@
     <canvas id="game"></canvas>
 
     <main id="menu" class="wood" hidden>
-      <form id="home" novalidate>
-        <h1>Wikingowie</h1>
-        <p id="home-error" class="error" role="alert" hidden></p>
+      <p id="home-error" class="error" role="alert" hidden></p>
 
+      <section id="home" hidden>
+        <h1>Wikingowie</h1>
+        <nav>
+          <button type="button" class="primary" data-open="play">Graj</button>
+          <button type="button" data-open="character">Postać</button>
+          <button type="button" data-open="controls">Sterowanie</button>
+          <button type="button" data-open="settings">Ustawienia</button>
+        </nav>
+      </section>
+
+      <section id="play" hidden>
+        <h2>Graj</h2>
+        <button id="create" type="button">Stwórz grę</button>
+        <div class="field" id="join-field">
+          <label for="code">Kod gry od znajomego</label>
+          <div class="row">
+            <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <button id="join" type="button">Dołącz</button>
+          </div>
+        </div>
+        <button type="button" class="back">Wstecz</button>
+      </section>
+
+      <section id="created" hidden>
+        <h2>Gra jest gotowa</h2>
+        <p>Wyślij znajomym link albo sam kod.</p>
+        <div class="invite"></div>
+        <button id="enter" type="button" class="primary">Wejdź na wyspę</button>
+        <button type="button" class="back">Wstecz</button>
+      </section>
+
+      <section id="character" hidden>
+        <h2>Postać</h2>
         <div class="field">
           <label for="name">Twoja nazwa</label>
           <input id="name" maxlength="16" autocomplete="nickname" spellcheck="false" />
         </div>
-
         <fieldset>
           <legend>Kolor: <span id="color-name"></span></legend>
           <div id="colors" class="swatches"></div>
@@ -33,61 +63,65 @@
           <legend>Skóra: <span id="skin-name"></span></legend>
           <div id="skins" class="swatches"></div>
         </fieldset>
+        <button type="button" class="back">Wstecz</button>
+      </section>
 
-        <div id="actions">
-          <button id="create" type="button">Stwórz grę</button>
-          <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
-          <div class="field" id="join-field">
-            <label for="code">Kod gry od znajomego</label>
-            <div class="row">
-              <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-              <button id="join" type="button">Dołącz</button>
-            </div>
+      <section id="controls" hidden>
+        <h2>Sterowanie</h2>
+        <h3>Ruch i kamera</h3>
+        <dl>
+          <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>ruch względem kamery</dd>
+          <dt>Mysz</dt><dd>rozglądanie się</dd>
+          <dt>Obrót kółka</dt><dd>kamera bliżej albo dalej</dd>
+          <dt><kbd>Shift</kbd></dt><dd>przełącza chód i bieg</dd>
+          <dt><kbd>Spacja</kbd></dt><dd>skok</dd>
+          <dt><span id="roll-ctrl"><kbd>Ctrl</kbd> albo </span><kbd>C</kbd></dt><dd>przewrót w stronę ruchu</dd>
+        </dl>
+        <h3>Walka</h3>
+        <dl>
+          <dt>Lewy przycisk</dt><dd>lekki atak</dd>
+          <dt>Wciśnięte kółko albo <kbd>E</kbd></dt><dd>mocny atak</dd>
+          <dt>Przytrzymanie ataku</dt><dd>cios wychodzi po puszczeniu</dd>
+          <dt>Prawy przycisk</dt><dd>blok, przerywa też własny atak</dd>
+        </dl>
+        <h3>Łuk</h3>
+        <dl>
+          <dt>Lewy przycisk</dt><dd>przytrzymany napina, puszczony strzela</dd>
+          <dt>Prawy przycisk</dt><dd>przerywa napinanie</dd>
+        </dl>
+        <h3>Inne</h3>
+        <dl>
+          <dt><kbd>F</kbd></dt><dd>wybór broni, przy kowalu</dd>
+          <dt><kbd>Tab</kbd></dt><dd>przytrzymany pokazuje graczy i ping</dd>
+          <dt><kbd>Esc</kbd></dt><dd>menu, a w zakładce powrót</dd>
+        </dl>
+        <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
+        <button type="button" class="back">Wstecz</button>
+      </section>
+
+      <section id="settings" hidden>
+        <h2>Ustawienia</h2>
+        <div id="sound" class="field">
+          <label for="volume">Głośność</label>
+          <div class="row">
+            <input id="volume" type="range" min="0" max="100" />
+            <label class="check"><input id="muted" type="checkbox" /> Wycisz</label>
           </div>
         </div>
-      </form>
-
-      <section id="created" hidden>
-        <h2>Gra jest gotowa</h2>
-        <p>Wyślij znajomym link albo sam kod.</p>
-        <div class="invite"></div>
-        <button id="enter" type="button" class="primary">Wejdź na wyspę</button>
-        <button id="back" type="button">Wróć</button>
+        <button type="button" class="back">Wstecz</button>
       </section>
 
       <section id="pause" hidden>
         <h2>Menu</h2>
         <p>Gra trwa dalej, inni nadal Cię widzą.</p>
-        <button id="resume" type="button" class="primary">Wróć do gry</button>
-        <p id="fullscreen-note" class="note" hidden>Pełny ekran blokuje Ctrl+W, więc przewrót nie zamknie gry.</p>
+        <nav>
+          <button id="resume" type="button" class="primary">Wróć do gry</button>
+          <button type="button" data-open="controls">Sterowanie</button>
+          <button type="button" data-open="settings">Ustawienia</button>
+          <button id="leave" type="button">Wyjdź z gry</button>
+        </nav>
         <div class="invite"></div>
-        <h3>Na wyspie</h3>
-        <ul id="players"></ul>
-        <button id="leave" type="button">Wyjdź z gry</button>
-        <h3>Sterowanie</h3>
-        <dl id="controls">
-          <dt>WASD</dt><dd>ruch</dd>
-          <dt>Shift</dt><dd>chód albo bieg, jedno kliknięcie</dd>
-          <dt id="roll-keys">Ctrl albo C</dt><dd>przewrót w stronę ruchu</dd>
-          <dt>Spacja</dt><dd>skok</dd>
-          <dt>Lewy przycisk</dt><dd>lekki atak</dd>
-          <dt>Scroll albo E</dt><dd>mocny atak</dd>
-          <dt>Przytrzymanie</dt><dd>miecz w górze, cios po puszczeniu</dd>
-          <dt>Prawy przycisk</dt><dd>blok, przerywa też zamach</dd>
-          <dt>Łuk</dt><dd>przytrzymaj lewy i puść, prawy przerywa</dd>
-          <dt>F</dt><dd>rozmowa z kowalem</dd>
-          <dt>Tab</dt><dd>lista graczy i ping</dd>
-        </dl>
-        <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
       </section>
-
-      <div id="sound" class="field">
-        <label for="volume">Głośność</label>
-        <div class="row">
-          <input id="volume" type="range" min="0" max="100" />
-          <label class="check"><input id="muted" type="checkbox" /> Wycisz</label>
-        </div>
-      </div>
     </main>
 
     <template id="invite-template">

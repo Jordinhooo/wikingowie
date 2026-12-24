@@ -50,24 +50,31 @@ async function open(address) {
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('WebSocket connection to')) problems.push(m.text()); });
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
   await page.goto(address);
-  await page.waitForSelector('#home:not([hidden]) #name');
+  await page.waitForSelector('#menu:not([hidden])');
   return page;
 }
 const players = (page, n, timeout) => page.waitForFunction((n) => document.querySelector('#hud').textContent.endsWith(`Graczy: ${n}`), n, { timeout }).then(() => true, () => false);
 
 try {
   const host = await open(url);
-  check('strona się wczytuje', await host.isVisible('#create'), url);
+  check('strona się wczytuje', await host.isVisible('#home [data-open="play"]'), url);
   check('narzędzia testowe nie trafiły do gry', await host.evaluate(() => window.__game === undefined));
+  await host.click('#home [data-open="character"]');
   await host.fill('#name', 'Gospodarz');
+  await host.click('#character .back');
+  await host.click('#home [data-open="play"]');
   await host.click('#create');
   const link = await host.inputValue('#created .link');
   check('link prowadzi do tego samego adresu', link.startsWith(`${url}?room=`), link);
   await host.click('#enter');
 
   const guest = await open(link);
+  await guest.click('#play .back');
+  await guest.click('#home [data-open="character"]');
   await guest.fill('#name', 'Gość');
   await guest.click('#colors label:nth-child(2)');
+  await guest.click('#character .back');
+  await guest.click('#home [data-open="play"]');
   const begin = Date.now();
   await guest.click('#join');
   const met = (await Promise.all([players(host, 2, 45000), players(guest, 2, 45000)])).every(Boolean);

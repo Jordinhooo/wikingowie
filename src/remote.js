@@ -32,6 +32,7 @@ export function parseProfile(data) {
 }
 
 // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] albo null, gdy cokolwiek się nie zgadza.
+// yaw: dokąd zwrócona jest postać, a nie kamera gracza.
 // lift: wysokość stóp nad ziemią, pitch: patrzenie w górę (ujemne) i w dół.
 export function parseState(data) {
   if (!Array.isArray(data) || data.length !== 12 || !data.every((v) => Number.isFinite(v))) return null;
@@ -49,7 +50,7 @@ export function createRemotes(scene, events) {
 
   function entry(id) {
     if (!players.has(id))
-      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, roll: null, turnLeft: 0, dead: false, x: 0, y: 0, z: 0 });
+      players.set(id, { id, profile: null, states: [], firstSeen: 0, lastSeen: -Infinity, viking: null, swing: null, swingChangedAt: -Infinity, roll: null, dead: false, x: 0, y: 0, z: 0 });
     return players.get(id);
   }
 
@@ -92,15 +93,9 @@ export function createRemotes(scene, events) {
   }
 
   // Przewrót zaczyna się w tej samej chwili, w której postać zaczyna się na naszym ekranie przesuwać.
-  function updateRoll(p, dt, state, yaw) {
-    // Wstając, postać płynnie obraca się z kierunku przewrotu tam, gdzie patrzy gracz.
-    if (!p.roll || p.roll.time >= ROLL.tumble) p.turnLeft *= Math.exp(-ROLL.riseTurn * dt);
-    else p.turnLeft = wrapAngle(p.roll.yaw - yaw);
+  function updateRoll(p, dt, state) {
     if (state.pose !== POSE.roll) return void (p.roll = null);
-    if (!p.roll) {
-      p.roll = { time: 0, yaw: Math.hypot(state.vx, state.vz) > 0.5 ? Math.atan2(state.vx, state.vz) : yaw };
-      p.turnLeft = wrapAngle(p.roll.yaw - yaw);
-    }
+    p.roll ??= { time: 0 };
     p.roll.time = Math.min(ROLL.duration, p.roll.time + dt);
   }
 
@@ -139,12 +134,13 @@ export function createRemotes(scene, events) {
     Object.assign(p, { x, y, z, dead: a.pose === POSE.dead });
     if (wasDead && !p.dead) events.onRespawn(p);
     updateSwing(p, dt, now, a.pose);
-    updateRoll(p, dt, a, yaw);
+    updateRoll(p, dt, a);
     viking.root.position.set(p.x, airborne || support.object ? p.y : smoothHeightAt(x, z), p.z);
-    viking.root.rotation.y = yaw + p.turnLeft;
+    viking.root.rotation.y = yaw;
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
-      moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw - p.turnLeft),
+      moveAngle: wrapAngle(Math.atan2(vx, vz) - yaw),
+      facing: Boolean(p.swing) || a.pose === POSE.block,
       swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy), pitch,
       blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, roll: p.roll && p.roll.time / ROLL.duration, airborne, isProtected: a.isProtected,
     });

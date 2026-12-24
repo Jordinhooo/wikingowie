@@ -145,7 +145,9 @@ export const PLAYER = {
   acceleration: 22,
   braking: 28,
   turning: 38,
-  turnSpeed: 16, // jak szybko postać obraca się za kamerą (1/s)
+  turnSpeed: 9, // jak szybko postać obraca się w stronę marszu (1/s)
+  turnLimit: 11, // najszybszy taki obrót (rad/s)
+  actionTurnSpeed: 16, // w ataku i bloku postać obraca się tam, gdzie patrzy kamera (1/s)
   pushSpeed: 6, // jak szybko gracze rozsuwają się, gdy na siebie wejdą (szybciej niż bieg)
   health: 100,
   stamina: 100,
@@ -153,6 +155,7 @@ export const PLAYER = {
 
 
 // Dane broni. ready: czy można ją wybrać. shield: czy blokuje tarczą. blockPass: część obrażeń, którą przepuszcza blok bez tarczy.
+// windupSpeed: część prędkości w zamachu, ale najwyżej chód, bo postać stoi wtedy przodem do celu.
 // windup: najkrótszy zamach, dłużej trwa, dopóki przycisk jest wciśnięty. hitAt i duration liczone od wyprowadzenia ciosu.
 // push: droga odrzutu trafionego. recoil: droga odrzutu atakującego, gdy trafi w blok. blocked*: ile traci blokujący tarczą.
 export const WEAPONS = {
@@ -237,7 +240,7 @@ export const ROLL = {
   stamina: 25,
   startSpeed: 1.5, // na początku szybciej niż średnio, pod koniec wolniej
   tumbleShare: 0.85, // część drogi przebyta w obrocie, reszta to wytracanie prędkości przy wstawaniu
-  riseTurn: 7, // jak szybko wstający obraca się tam, gdzie patrzy (1/s)
+  riseTurn: 7, // jak szybko wstający obraca się w stronę marszu (1/s)
 };
 
 export const COMBAT = {
@@ -328,7 +331,11 @@ export const MENU_VIEW = {
 
 export const CAMERA = {
   fov: 60,
-  distance: 4.4,
+  distance: 4.4, // na start, potem decyduje kółko myszy
+  zoom: [2, 8], // najbliżej i najdalej
+  zoomStep: 1.13, // tyle razy dalej albo bliżej na jeden ząbek kółka
+  zoomSpeed: 10, // jak szybko kamera dojeżdża na wybraną odległość (1/s)
+  zoomPause: 0.2, // tyle po wciśnięciu kółka (mocny atak) jego obrót jest pomijany
   minDistance: 0.06, // plecami do drzewa albo ściany kamera podchodzi aż do głowy
   hideBodyDistance: 0.9, // bliżej niż tyle własna postać znika, żeby nie zasłaniać widoku
   height: 1.75, // punkt nad stopami, na który patrzy kamera
@@ -344,9 +351,9 @@ export const CAMERA = {
 
 export const ANIMATION = {
   walkStride: 1.45, // metry na jeden pełny cykl kroków, zgodnie z ruchem stóp w gait
-  runStride: 2.9,
+  runStride: 3.3,
   // Tor stopy na jeden cykl: [faza, przód-tył, wysokość kostki, pochylenie palców w dół]. Druga noga idzie pół cyklu później.
-  // hips: średnia wysokość, wychylenie i faza najniższego położenia bioder (raz na krok). spread: rozstaw stóp.
+  // hips: średnia wysokość, wychylenie i faza najniższego położenia bioder (raz na krok), back: cofnięcie. spread: rozstaw stóp.
   gait: {
     walk: {
       hips: { height: 0.757, bob: 0.011, low: 0 }, spread: 0.03,
@@ -354,14 +361,21 @@ export const ANIMATION = {
         [0.57, -0.36, 0.235, 0.75], [0.68, -0.2, 0.235, 0.5], [0.78, 0.03, 0.175, 0.1], [0.88, 0.22, 0.14, -0.2], [0.95, 0.285, 0.128, -0.32]],
     },
     run: {
-      hips: { height: 0.742, bob: 0.016, low: 0.1 }, spread: 0.02,
-      foot: [[0, 0.3, 0.13, -0.15], [0.05, 0.155, 0.103, 0], [0.1, 0.01, 0.1, 0], [0.15, -0.135, 0.102, 0.05], [0.2, -0.28, 0.125, 0.28], [0.24, -0.39, 0.18, 0.55],
-        [0.31, -0.49, 0.31, 0.9], [0.4, -0.5, 0.42, 1.1], [0.5, -0.36, 0.45, 0.9], [0.6, -0.08, 0.37, 0.45], [0.7, 0.18, 0.27, 0.1], [0.8, 0.35, 0.22, -0.15], [0.9, 0.385, 0.18, -0.2]],
+      hips: { height: 0.725, bob: 0.018, low: 0.1, back: -0.05 }, spread: 0.01,
+      foot: [[0, 0.29, 0.125, -0.12], [0.05, 0.125, 0.103, 0], [0.1, -0.04, 0.1, 0], [0.15, -0.205, 0.108, 0.1], [0.2, -0.37, 0.15, 0.42], [0.25, -0.51, 0.24, 0.8],
+        [0.32, -0.6, 0.39, 1.15], [0.4, -0.55, 0.5, 1.3], [0.5, -0.33, 0.53, 1.05], [0.6, -0.02, 0.45, 0.55], [0.7, 0.24, 0.35, 0.15], [0.8, 0.39, 0.27, -0.12], [0.9, 0.42, 0.19, -0.2]],
     },
   },
   blendTime: 0.12,
   speedBlend: 0.07, // jak szybko kroki doganiają prawdziwą prędkość
-  maxLegTurn: 1, // największy skręt nóg przy chodzeniu bokiem
+  maxLegTurn: 0.8, // największy skręt bioder przy chodzeniu bokiem, resztę kąta robią same stopy
+  // Bieg: pochylenie kolejno miednicy, pasa, klatki i głowy (razem z klipem tułów jest ok. 18° w przód, a wzrok przed siebie).
+  // swing: o ile mocniej niż w klipie pracują ręce [prawa, lewa], elbow: zgięcie łokci [prawy, lewy].
+  // out: odsunięcie ramion od ciała, żeby tarcza omijała udo.
+  // early: ręce wyprzedzają stopy o tę część cyklu, tak jak uda.
+  runPose: { early: 0.1, lean: [0.11, -0.09, -0.04, -0.05], swing: [0.25, 0.05], elbow: [-0.3, 0], out: [0, 0.22] },
+  guardPose: { elbow: 0.25 }, // blok: łokieć mniej zgięty niż w klipie, żeby tarcza nie wchodziła w brodę
+  bank: { factor: 0.02, max: 0.15, speed: 7 }, // przechył w skręcie: od prędkości i szybkości obrotu, największy (radiany), wygładzanie (1/s)
   backwards: [1.55, 1.95], // kąt ruchu, przy którym nogi przestają i zaczynają iść tyłem; różne, żeby nie przeskakiwały
   attackClip: { windup: 0.35, hit: 0.47, end: 0.85 }, // chwile w klipie Attack
   hitTime: 0.15, // odchylenie i błysk po trafieniu
@@ -373,8 +387,8 @@ export const ANIMATION = {
   bow: { lean: [0.3, 0.32], head: 0.85, twist: [-0.5, -0.8], hipTurn: -0.6, raiseTime: 0.24, lowerTime: 0.34 }, // raiseTime i lowerTime: podnoszenie i opuszczanie łuku
   // Przewrót: zgięcie uda, łydki i tułowia w kłębku, wysokość środka ciała stojącego i zwiniętego
   roll: { thigh: -2.0, shin: 2.2, curl: 0.65, center: 0.8, low: 0.42,
-    lift: [0, 0.07, 0.05, 0.05, 0.11, 0.34, 0.49, 0.52, 0.45, 0.26, 0.08, -0.07, -0.2, -0.22, -0.26, -0.26, -0.02, 0.32, 0.44, 0.26, 0.07],
-    riseLift: [0.07, 0.07, 0.1, 0.13, 0.14, 0.09, 0.03, 0], // to samo przy wstawaniu z kolana
+    lift: [0, 0.12, 0.14, 0.17, 0.16, 0.27, 0.38, 0.4, 0.3, 0.09, 0.01, -0.13, -0.18, -0.18, -0.19, -0.18, 0.09, 0.41, 0.47, 0.24, 0.05],
+    riseLift: [0.06, 0.07, 0.09, 0.13, 0.13, 0.08, 0.02, 0], // to samo przy wstawaniu z kolana
     // Przyklęk: wysokość bioder, zgięcie [uda, łydki] nogi z przodu i klęczącej, pochylenie tułowia i głowy.
     // from: część obrotu, od której się zaczyna, hold: część wstawania, przez którą postać jeszcze klęczy.
     kneel: { hips: 0.48, front: [-1.55, 1.55], back: [0.15, 1.4], lean: 0.28, head: -0.3, from: 0.7, hold: 0.12 } },
