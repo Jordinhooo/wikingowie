@@ -7,6 +7,21 @@ import { createServer } from 'vite';
 export const shots = fileURLToPath(new URL('./shots/', import.meta.url));
 mkdirSync(shots, { recursive: true });
 
+// Czeka, aż strona narysuje `frames` równych klatek z rzędu. Świeża przeglądarka przez pierwsze sekundy staje na ułamek sekundy,
+// gdy karta graficzna przygotowuje shadery, a przy dwóch kartach staje na nich obu. Ruch mierzymy dopiero potem.
+export const steady = (page, frames = 40) => page.evaluate((frames) => new Promise((done) => {
+  const start = performance.now();
+  let last = start, calm = 0;
+  const tick = () => {
+    const now = performance.now();
+    calm = now - last < 45 ? calm + 1 : 0;
+    last = now;
+    if (calm >= frames || now - start > 10000) done(calm >= frames);
+    else requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}), frames);
+
 // run({ browser, url, check, watch }): watch(page) zbiera błędy z konsoli
 export async function runTest(port, run) {
   const server = await createServer({

@@ -15,7 +15,7 @@ import { createSmithy } from './smithy.js';
 import { createVillage } from './village.js';
 import { createClock } from './sea.js';
 import { createSound } from './sound.js';
-import { createUI, keepMessage, takeMessage } from './ui.js';
+import { createUI, keepMessage, loadView, takeMessage } from './ui.js';
 import { createViking, loadTagFont, loadVikingModel } from './viking.js';
 import * as world from './world.js';
 
@@ -25,6 +25,7 @@ const HELP_MS = 14000;
 const LEAVE_MS = 400; // tyle najwyżej czekamy, aż inni dostaną wiadomość o wyjściu
 const ROOM_FULL_WINDOW = 30000; // „pokój pełny” dotyczy tylko kogoś, kto właśnie wchodzi
 const BOAT_PROMPTS = { helm: 'F: chwyć ster', taken: 'Ster jest zajęty', climb: 'F: wejdź na łódź' };
+const SHADER_WAIT = 1000; // ms
 const canvas = document.querySelector('#game');
 
 async function start() {
@@ -38,6 +39,8 @@ async function start() {
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, CAMERA.far);
   const island = world.createWorld(scene);
   await Promise.all([loadVikingModel(), loadTagFont()]);
+  island.setView(loadView());
+  island.prepare({ x: 0, y: 0, z: 0 }); // sylwetka lądu na horyzoncie jest od pierwszej klatki
   const viking = createViking(parseLook(null));
   scene.add(viking.root);
 
@@ -117,6 +120,7 @@ async function start() {
     onResume: resume,
     onLeave: () => leave(),
     onVolume: sound.setVolume,
+    onView: island.setView,
     onWeapon: chooseWeapon,
     onCloseWeapons: closeWeapons,
   }, sound.settings);
@@ -136,7 +140,8 @@ async function start() {
   }
 
   // Wspólny czas morza: wszyscy dorównują do tego, kto ma największy.
-  const tellTime = (current) => current.net.sendEvent({ t: 'clock', time: Math.floor(seaClock.time * 100) / 100 });
+  const sinceFrame = () => Math.max(0, performance.now() - last) / 1000; // przy przycięciu czas morza jest o tyle spóźniony
+  const tellTime = (current) => current.net.sendEvent({ t: 'clock', time: Math.floor((seaClock.time + sinceFrame()) * 100) / 100 });
 
   // Łódź wysyła tylko ten, kto ją liczy. dt: czas od poprzedniej próby.
   function tellBoat(current, dt) {
@@ -377,7 +382,7 @@ async function start() {
     if (data?.t === 'boat') return boat.receive(id, data);
     const event = parseEvent(data);
     if (!event) return;
-    if (event.t === 'clock') return seaClock.hear(event.time);
+    if (event.t === 'clock') return seaClock.hear(event.time, sinceFrame());
     const place = placeOf(id), at = place && { x: place.x, y: place.y, z: place.z };
     if (at) {
       if (event.t === 'strike') sound.play(swingSound(event.heavy, remotes.weaponOf(id)), at);
@@ -607,11 +612,13 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, arrows, keyGuard, ui, sound, world, island, seaClock, smithy, boat, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    setView: island.setView, player, viking, remotes, arrows, keyGuard, ui, sound, world, island, seaClock, smithy, boat, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;
 
+  // Shadery przygotowane z góry, także drzew kontynentu, żeby nic nie przycięło w trakcie gry. Zajęta karta graficzna nie może jednak wstrzymać startu.
+  await Promise.race([renderer.compileAsync(scene, camera).catch(console.error), new Promise((done) => setTimeout(done, SHADER_WAIT))]);
   renderer.setAnimationLoop((now) => {
     advance(now, MAX_FRAME);
     renderer.render(scene, camera);

@@ -1,6 +1,6 @@
 // Sprawdza wyspę i chodzenie w prawdziwej przeglądarce (Chrome albo Edge z tego komputera).
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
-import { runTest, shots } from './helpers.mjs';
+import { runTest, shots, steady } from './helpers.mjs';
 
 await runTest(5199, async ({ browser, url, check, watch }) => {
   async function openGame() {
@@ -36,6 +36,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   await page.waitForTimeout(300);
   const locked = await page.evaluate(() => document.pointerLockElement?.id === 'game');
   check('kliknięcie łapie mysz', locked, String(locked));
+  await steady(page, 250); // ok. 2 s po złapaniu myszy Chrome staje na 0,4 s, choć gra w tej klatce prawie nic nie liczy
   await page.mouse.move(640, 300);
   const before = await position();
   await page.mouse.move(840, 300, { steps: 10 });

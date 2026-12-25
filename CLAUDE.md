@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, lista graczy), `sound.js` (dźwięki),
-`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost), `sailing.js` (zasady żeglowania: kadłub, wiatr, biegi, zderzenia), `boat.js` (model łodzi, pokład i to, kto ją liczy), `mountains.js` (góry w tle), `coast.js` (zarys wysp, głębokość i niewidzialna ściana), `sea.js` (fale, wspólny czas morza, tafla wody), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
+`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost), `sailing.js` (zasady żeglowania: kadłub, wiatr, biegi, zderzenia), `boat.js` (model łodzi, pokład i to, kto ją liczy), `mountains.js` (góry w tle), `coast.js` (zarys lądów, głębokość i niewidzialna ściana), `continent.js` (wysokość, las i kolory kontynentu, bez grafiki), `terrain.js` (rysowanie terenu kontynentu kawałkami), `flora.js` (rysowanie drzew i kamieni kontynentu), `haze.js` (mgła i sylwetki lądów), `sea.js` (fale, wspólny czas morza, tafla wody), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -58,7 +58,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Mapa
 
-- Dwie wyspy z `ISLANDS`: główna o promieniu 42 m w środku układu i druga o powierzchni ok. 7100 m², od brzegu do brzegu ok. 100 m. Druga ma tylko drzewa.
+- Trzy lądy z `ISLANDS`: dwie małe wyspy i kontynent (niżej). Małe: główna o promieniu 42 m w środku układu i druga o powierzchni ok. 7100 m², od brzegu do brzegu ok. 100 m. Druga ma tylko drzewa.
   Piasek przy wodzie, trawa wyżej, pagórki do ok. 3 m, a na drugiej wzniesienia do ok. 7 m. Każda wyspa ma swój wycinek siatki terenu.
 - Druga wyspa: `outline` to punkty brzegu (dwie zatoki, półwysep), `mounds` wzniesienia, `beaches` szerokie i łagodne plaże w zatokach, `clearings` polany,
   `groves` kępy sosen. Miejsca liczone są od jej środka. `coast.js` liczy z zarysu prawdziwą odległość od brzegu (`inlandOf`), a kierunek w morze daje `seawardOf()`.
@@ -68,10 +68,11 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   do ok. 1,2 m na otwartym morzu (45 m od brzegu), a do 5 m od brzegu i przy pomoście ok. 0,2 m.
   Tafla z trójkątów idzie za graczem skokami o całe pola, a dalej niż `SEA.radius` jest płaska. Kamera omija prawdziwą falę z tej chwili (`clearDistance`).
 - Czas fal to `seaClock.time`, a nie zwykły czas gry. Każdy rozsyła swój w `{t:'clock', time}` przy dołączeniu i co 2 s, a wszyscy dorównują do największego.
+  Przy wysyłaniu i odbieraniu liczy się też czas od ostatniej klatki (`sinceFrame()`), inaczej po przycięciu fale u graczy się rozjeżdżają.
 - Trawa leży co najmniej 0,6 m nad najwyższą falą, fale obmywają tylko piasek. Sprawdza to `tests/sea.mjs`.
 - Teren low poly: `flatShading`, kolory na wierzchołkach z lekkim rozrzutem na każdą ściankę, jak w postaci.
 - Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Średni poziom wody to y=0.
-- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 185 m wokół obu wysp. `holdInside()` cofa na okrąg, tak żeby gracz
+- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 1250 m wokół wszystkich lądów. `holdInside()` cofa na okrąg, tak żeby gracz
   ślizgał się wzdłuż ściany. Odrzut też nie może wypchnąć za nią. `beyondLimit()` mówi, o ile metrów miejsce leży za granicą.
 - Dno opada do 4 m ok. 24 m od brzegu.
 - Na głównej wyspie 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
@@ -85,12 +86,30 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Ścieżki to kolor terenu na drobniej podzielonych trójkątach, kształt ziemi się nie zmienia. Kroki brzmią na nich jak na piasku.
 - Pomost (`PIER`) wchodzi w plażę bez progu. Łódź na początku stoi burtą do jego końca. Cumy widać, dopóki się stamtąd nie ruszy.
 - Płot da się przeskoczyć, a strzały i kamera przechodzą między żerdziami (`solidAt` w kolizji).
-- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 220-350 m od jej środka, bez kolizji i cieni. Wioska, pomost i góry to po jednej siatce.
+- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 1,7-1,9 km od jej środka, bez kolizji i cieni. We mgle bledną, ale nie znikają (`VIEW.mountainHaze`). Wioska, pomost i góry to po jednej siatce.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
   Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. Ruchomy pokład łodzi to `solids.decks`. `insideSolid()` mówi, czy punkt w czymś leży.
+- Kolizje szukają tylko w pobliżu: `near(x, z)` w `world.js` zapamiętuje krótką listę dla każdego pola 12 m, razem z drzewami kontynentu. `world.obstacles` to tylko małe wyspy.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
 - Światło (`LIGHT` w `config.js`): mocne, ciepłe `DirectionalLight` z ostrym cieniem podążającym za graczem, słabsze `HemisphereLight`,
-  bardzo lekka mgła, niebo z tarczą słońca. `NeutralToneMapping` i `exposure` pilnują, żeby kolory się nie przepaliły.
+  niebo z tarczą słońca, mgła zależna od odległości rysowania. `NeutralToneMapping` i `exposure` pilnują, żeby kolory się nie przepaliły.
+
+## Kontynent
+
+- Ląd 1,8 x 1,7 km (2 km²), ok. 400 m na południe od głównej wyspy, opisany danymi w `ISLANDS` (`continent: true`): `outline`, `hills`, `crags`, `valleys`, `beaches`, `meadows`, `forests`.
+  Następny kontynent to następny taki wpis i powiększenie `WALL`. Rejs z pomostu na najbliższą plażę trwa ok. 110 s z dobrym wiatrem, a przejście lądu w poprzek 5-7 min.
+- `meadows` to duże, prawie płaskie polany bez drzew, zostawione pod budowanie. Wszędzie da się wejść, także na skały.
+- Wysokość liczy `landHeight()` w punktach tej samej siatki trójkątów 1,6 m co na wyspach. `heightAt()` zależy tylko od ziarna i miejsca. Kawałki wysokości, roślin i siły fal liczą się przy pierwszym pytaniu, dla dowolnego miejsca,
+  więc zasady gry działają tam, gdzie jest którykolwiek gracz, a nie tam, gdzie coś narysowano. Nie używaj w nich niczego z `terrain.js` ani `flora.js`.
+- Rośliny (`FLORA`): każde pole 4 m ma najwyżej jedną, wylosowaną z ziarna i numeru pola (`chance()`). Z dwóch zbyt bliskich zostaje ta z większym `order`, więc między nimi jest co najmniej 1 m, a kolejność wczytywania nic nie zmienia.
+  Przy zmianie skal pilnuj, żeby suma dwóch promieni i `gap` nie przekroczyła pola 4 m.
+- Teren rysuje drzewo kawałków (`VIEW.levels`): każdy ma 32 x 32 pola, a daleko pole jest 2, 4, 8 i 16 razy większe. Kawałek ustępuje mniejszym, dopiero gdy wszystkie cztery są gotowe, a szpary zasłaniają fartuchy.
+  Praca jest rozłożona na klatki (`VIEW.budget` ms), a gdy pod graczem brakuje terenu, przyspiesza (`VIEW.hurry`). Niepotrzebne kawałki są zwalniane.
+- Drzewa do 62 m są dokładne, dalej proste. Rozstrzyga to shader z odległości od gracza, więc żadne nie znika i nie rysuje się dwa razy.
+- Mgła (`haze.js`) podmienia fragmenty shaderów three.js. Ląd ginie w kolorze `VIEW.landHaze`, a woda w kolorze nieba (`OPEN_SEA`), dlatego za granicą rysowania zostaje sylwetka z tych samych, najrzadszych kawałków.
+- Odległość rysowania: suwak w „Ustawieniach”, 300-2000 m, na start 900 m, w `localStorage` (`wikingowie-widok`), `island.setView()`. Zmienia tylko grafikę.
+- Odradzanie jest zawsze na głównej wyspie. Łódź jest jedna, więc zostawiona na kontynencie nie wraca sama.
+- Sprawdza to `tests/continent.mjs`, a płynność mierzy `node tests/speed.mjs 300,900,2000` (`--long`: 5 minut biegu, `--vsync`: z limitem ekranu, `--root=folder`: inna wersja gry).
 
 ## Łódź
 
@@ -286,8 +305,9 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, w `view.mjs` menu, zoom, obracanie i bieg, w `sea.mjs` fale, druga wyspa i granica, a w `boat.mjs` łódź i pływanie), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, w `view.mjs` menu, zoom, obracanie i bieg, w `sea.mjs` fale, druga wyspa i granica, w `boat.mjs` łódź i pływanie, a w `continent.mjs` kontynent), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Na baterii Chrome obcina każdą stronę do 30 FPS i testy płynności nie przechodzą. Podłącz ładowarkę albo ustaw `FULL_FPS=1`.
+- Chrome staje na ok. 0,4 s przy starcie i ok. 2 s po złapaniu myszy, dlatego pomiar ruchu w teście poprzedź `steady(page)` z `helpers.mjs`.
 - Pełny ekran jest w testach wyłączony (dwie karty naraz potrafią wywrócić Chrome bez okna). Sprawdza go tylko `moves.mjs`.
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.
 - Pilnuj 60 FPS na zwykłym laptopie przy 8 graczach: cienie 2048, `setPixelRatio(Math.min(devicePixelRatio, 2))`.

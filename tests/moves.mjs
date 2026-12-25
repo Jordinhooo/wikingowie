@@ -2,7 +2,7 @@
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
 import { createFighter } from '../src/combat.js';
 import { SMITHY } from '../src/config.js';
-import { runTest, shots } from './helpers.mjs';
+import { runTest, shots, steady } from './helpers.mjs';
 
 const near = (a, b, tolerance = 0.02) => Math.abs(a - b) <= tolerance;
 
@@ -41,6 +41,8 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
   const where = (page) => page.evaluate(() => ({ x: __game.player.pos.x, y: __game.player.pos.y, z: __game.player.pos.z, stamina: __game.player.fighter.stamina }));
 
   await put(b, 6, 4);
+  await steady(a);
+  await steady(b);
   for (const [name, key, move, wantX, wantZ] of [['Ctrl bez kierunku: do przodu', 'ControlLeft', null, 0, 3.5], ['C z D: w prawo', 'KeyC', 'KeyD', -3.5, 0], ['Ctrl z S: do tyłu', 'ControlLeft', 'KeyS', 0, -3.5]]) {
     await put(a, 0, 0);
     await a.waitForTimeout(250);
@@ -242,7 +244,7 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
         player.view.pitch = pitch;
         for (let k = 0; k < 4; k++) player.update(1 / 60);
         const c = camera.position, d = camera.getWorldDirection(new c.constructor());
-        under = Math.min(under, c.y - Math.max(0, world.heightAt(c.x, c.z)));
+        under = Math.min(under, c.y - Math.max(world.waveHeight(c.x, c.z, __game.seaClock.time), world.heightAt(c.x, c.z)));
         if (world.insideSolid(c.x, c.y, c.z, 0.05)) inside++;
         worst = Math.max(worst, Math.abs(Math.asin(-d.y) - pitch));
         frames++;

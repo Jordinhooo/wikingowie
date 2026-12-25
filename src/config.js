@@ -41,10 +41,90 @@ export const ISLANDS = [
     trees: { pine: 42, oak: 40 },
     groves: { count: 13, pines: 6, radius: 5, apart: 11 },
   },
+  // Mini kontynent. Jest za duży, żeby policzyć go z góry, więc teren i rośliny powstają kawałkami (continent.js, terrain.js, flora.js).
+  // hills: szerokie wzniesienia, crags: strome skały na wzgórzach, valleys: doliny (punkty osi, width: połowa szerokości, keep: jaka część wzgórza zostaje).
+  // meadows: duże, prawie płaskie polany na podanej wysokości. forests: gęste lasy, share: część drzew, które są sosnami.
+  {
+    x: 100, z: 1225, seed: 8803, continent: true,
+    outline: [
+      [-180, -760], [-70, -650], [20, -530], [110, -600], [190, -750], [300, -840], [430, -810], [520, -700], [500, -570], [600, -480], [760, -490], [880, -390],
+      [860, -250], [700, -170], [640, -50], [720, 80], [860, 170], [900, 320], [800, 460], [650, 490], [560, 610], [600, 750], [500, 860], [340, 840],
+      [240, 710], [110, 650], [-20, 750], [-170, 850], [-340, 810], [-440, 680], [-400, 540], [-520, 440], [-700, 460], [-840, 350], [-860, 190], [-740, 70],
+      [-620, 30], [-600, -80], [-720, -180], [-800, -320], [-720, -470], [-560, -490], [-450, -590], [-400, -750], [-290, -820],
+    ],
+    hills: [
+      { x: 410, z: -260, radius: 330, height: 56 }, { x: 250, z: -120, radius: 200, height: 20 }, { x: -520, z: -290, radius: 260, height: 36 }, { x: -260, z: -560, radius: 170, height: 20 },
+      { x: 620, z: 290, radius: 240, height: 30 }, { x: -120, z: 560, radius: 250, height: 34 }, { x: -640, z: 270, radius: 190, height: 18 }, { x: 420, z: 640, radius: 170, height: 22 }, { x: 330, z: -650, radius: 150, height: 16 },
+    ],
+    crags: { size: 95, height: 9 },
+    valleys: [
+      { width: 95, keep: 0.12, line: [[20, -520], [60, -300], [130, -60], [40, 160], [110, 400], [110, 640]] },
+      { width: 70, keep: 0.2, line: [[-600, 0], [-380, 60], [-150, 20], [90, 60]] },
+      { width: 60, keep: 0.25, line: [[90, 60], [360, 110], [650, -30]] },
+    ],
+    beaches: [{ x: 20, z: -530, radius: 190 }, { x: 640, z: -50, radius: 160 }, { x: 110, z: 650, radius: 170 }, { x: -600, z: -20, radius: 150 }, { x: -430, z: 610, radius: 140 }, { x: 510, z: -620, radius: 110 }],
+    meadows: [
+      { x: 30, z: -380, radius: 75, height: 3.2 }, { x: 130, z: 20, radius: 95, height: 5 }, { x: -330, z: 60, radius: 80, height: 5.5 }, { x: 470, z: 130, radius: 70, height: 7 },
+      { x: -620, z: 265, radius: 65, height: 15 }, { x: 390, z: -240, radius: 45, height: 52 }, { x: 80, z: 480, radius: 60, height: 4 },
+    ],
+    forests: [
+      { x: -190, z: -210, radius: 230, share: 0.8 }, { x: 190, z: 280, radius: 190, share: 0.25 }, { x: 640, z: -330, radius: 170, share: 0.9 }, { x: -300, z: 340, radius: 190, share: 0.3 },
+      { x: 300, z: -470, radius: 130, share: 0.6 }, { x: -650, z: -330, radius: 150, share: 0.95 }, { x: 720, z: 300, radius: 160, share: 0.5 }, { x: -200, z: 680, radius: 130, share: 0.7 }, { x: 420, z: 680, radius: 120, share: 0.8 },
+    ],
+  },
 ];
 
-// Niewidzialna ściana: okrąg wokół obu wysp i morza.
-export const WALL = { x: 89, z: 12.5, radius: 185 };
+// Teren i rośliny kontynentu, wspólne dla każdego takiego lądu.
+export const CONTINENT = {
+  fieldCell: 4, // co tyle metrów liczona jest odległość od brzegu
+  fieldMargin: 80, // tyle morza dookoła też należy do tej siatki
+  coastRough: [[60, 26], [21, 9]], // nierówności brzegu: [rozmiar, siła] w metrach
+  beachSlope: [5, 15], // jak WORLD.beachSlope: brzeg z trawą blisko wody i szeroka plaża
+  plain: 2.2, // wysokość równin ponad plażę
+  rolling: 2.6, // drobne pofalowanie równin
+  rise: [12, 130], // w takiej odległości od brzegu zaczynają się i osiągają pełną wysokość wzgórza
+  rockSlope: 0.62, // bardziej strome ścianki są skałą
+  highGrass: 26, // wyżej trawa jest jaśniejsza i sucha
+  cellTiles: 16, // tyle pól siatki terenu ma bok zapamiętanego kawałka wysokości
+};
+
+// Drzewa i kamienie kontynentu. Każde pole o boku cell ma najwyżej jedno, a miejsce i rodzaj wynikają tylko z ziarna i numeru pola.
+export const FLORA = {
+  cell: 4,
+  tile: 48, // bok kawałka
+  forest: 0.95, // szansa na drzewo na polu w gęstym lesie i na otwartej równinie
+  open: 0.014,
+  rocks: [0.006, 0.1], // szansa na kamień na równinie i na stromym zboczu
+  gap: 1, // przejście między pniami i kamieniami, gracz ma 0,8 m
+  treeScale: [0.9, 1.65], // las na kontynencie jest wyższy niż na małych wyspach
+  rockScale: [0.8, 1.9],
+  slopeSink: 0.3, // na zboczu drzewo stoi głębiej, żeby pień nie wisiał
+};
+
+// Rysowanie dużego lądu.
+export const VIEW = {
+  distance: 900, // na start, potem decyduje suwak
+  range: [300, 2000],
+  step: 50,
+  fogStart: 0.3, // od tej części odległości rysowania zaczyna się mgła
+  landHaze: '#84aabd', // w takim kolorze ląd ginie we mgle i widać go na horyzoncie
+  hazeDepth: 2600, // tyle metrów za granicą rysowania sylwetka zlewa się z niebem
+  mountainHaze: 0.8, // góry w tle nigdy nie giną we mgle całkiem
+  chunk: 32, // pól siatki na bok kawałka terenu
+  levels: 4, // każdy poziom ma dwa razy rzadszą siatkę
+  detail: 1.15, // kawałek dzieli się na cztery, gdy jest bliżej niż tyle swoich boków
+  spare: 60, // tyle niepotrzebnych kawałków czeka w pamięci na powrót
+  treeShare: 0.8, // część odległości rysowania, do której widać drzewa
+  treeBlock: 4, // tyle kawałków lasu na bok rysujemy razem: mniejsze grupy to więcej wywołań rysowania
+  treeMax: 800,
+  treeNear: 62, // bliżej drzewa są dokładne
+  treeRefresh: 6, // co tyle metrów ruchu zbieramy dokładne drzewa od nowa
+  budget: 2.5, // ms na klatkę na nowe kawałki
+  hurry: 14, // ms, gdy pod graczem nie ma jeszcze dokładnego terenu
+};
+
+// Niewidzialna ściana: okrąg wokół wszystkich lądów i morza.
+export const WALL = { x: 130, z: 1020, radius: 1250 };
 
 // Morze. Suma height to największa wysokość fali od doliny do grzbietu na otwartej wodzie.
 export const SEA = {
@@ -62,7 +142,7 @@ export const SEA = {
   fade: 45,
   bright: 0.62, // o tyle grzbiety są jaśniejsze, a doliny ciemniejsze
   foam: 0.3, // tak mocno bieleją najwyższe grzbiety
-  horizon: 1300,
+  horizon: 4000,
   color: '#1d7fa8',
   opacity: 0.8,
   epoch: 1760000000, // od tej chwili (sekundy) liczy się wspólny czas morza
@@ -224,10 +304,10 @@ export const SWIM = {
 export const MOUNTAINS = {
   seed: 91,
   ranges: [
-    { angle: 5, spread: 62, peaks: 5, distance: 277, height: 78 },
-    { angle: 95, spread: 40, peaks: 3, distance: 282, height: 66 },
-    { angle: 178, spread: 50, peaks: 4, distance: 272, height: 66 },
-    { angle: 272, spread: 66, peaks: 5, distance: 277, height: 80 },
+    { angle: 5, spread: 58, peaks: 9, distance: 1860, height: 280 },
+    { angle: 92, spread: 62, peaks: 9, distance: 1900, height: 310 },
+    { angle: 178, spread: 54, peaks: 8, distance: 1860, height: 270 },
+    { angle: 268, spread: 60, peaks: 11, distance: 1760, height: 200 },
   ],
   snowLine: [0.54, 0.66], // od jakiej części wysokości leży śnieg
   rock: ['#646d80', '#586175', '#70798c'],
@@ -429,8 +509,6 @@ export const LIGHT = {
   exposure: 0.92, // razem z tone mappingiem pilnuje, żeby jasne kolory się nie przepaliły
   zenith: '#3f93d6',
   horizon: '#bfe2f3',
-  fogNear: 130,
-  fogFar: 720,
   shadowBlur: 0.4,
   shadowHalf: 26, // połowa boku obszaru z cieniami
 };
@@ -446,7 +524,7 @@ export const MENU_VIEW = {
 
 export const CAMERA = {
   fov: 60,
-  far: 1500,
+  far: 4500,
   distance: 4.4, // na start, potem decyduje kółko myszy
   zoom: [2, 8], // najbliżej i najdalej
   zoomStep: 1.13, // tyle razy dalej albo bliżej na jeden ząbek kółka

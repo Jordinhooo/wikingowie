@@ -1,6 +1,6 @@
 // Sprawdza menu i grę kilku osób w kartach jednej przeglądarki (?net=local, bez internetu).
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
-import { runTest, shots } from './helpers.mjs';
+import { runTest, shots, steady } from './helpers.mjs';
 
 await runTest(5210, async ({ browser, url, check, watch }) => {
   const base = `${url}?net=local`;
@@ -115,6 +115,8 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
   await put(anna, 3, 0, -Math.PI / 2);
   await put(bob, 0, -5, 0);
   await anna.waitForTimeout(400);
+  await steady(bob);
+  await steady(anna);
   const recording = anna.evaluate(() => new Promise((done) => {
     const foot = __game.scene.getObjectsByProperty('name', 'footL').find((f) => { let o = f; while (o.parent) { if (o === __game.viking.root || o === __game.smith.root) return false; o = o.parent; } return true; });
     const rows = [], begin = performance.now();

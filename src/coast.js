@@ -1,6 +1,6 @@
 // Zarys wysp: linia brzegu, odległość od niej i niewidzialna ściana dookoła morza. Zależy tylko od ziarna, więc każdy gracz ma to samo.
 import { MathUtils } from 'three';
-import { ISLANDS, WALL, WORLD } from './config.js';
+import { CONTINENT, ISLANDS, WALL, WORLD } from './config.js';
 import { rng } from './lowpoly.js';
 
 const { lerp, smoothstep } = MathUtils;
@@ -8,18 +8,21 @@ const NOISE_SIZE = 64;
 const random = rng(WORLD.seed), phases = (next) => [0, 0, 0].map(() => next() * Math.PI * 2);
 
 // Wyspa z config.js i jej phase. Pierwsza jest główna, w środku układu. Wyspa z `outline` dostaje też field, czyli odległości od brzegu, i radius do najdalszego brzegu.
+// Kontynent dostaje jeszcze reach: dalej od środka w osi x albo z jest już tylko równe dno.
 export const islands = ISLANDS.map((island, i) => {
+  if (island.continent) return { ...island };
   const phase = phases(i ? rng(island.seed) : random);
   return island.outline ? { ...island, ...traceShore(island.outline, phase) } : { ...island, phase };
 });
 const noiseTable = Float32Array.from({ length: NOISE_SIZE * NOISE_SIZE }, () => random());
 
 export function noise(x, z) {
-  const ix = Math.floor(x), iz = Math.floor(z);
-  const fx = smoothstep(x - ix, 0, 1), fz = smoothstep(z - iz, 0, 1);
-  const at = (i, j) => noiseTable[(j & (NOISE_SIZE - 1)) * NOISE_SIZE + (i & (NOISE_SIZE - 1))];
-  return lerp(lerp(at(ix, iz), at(ix + 1, iz), fx), lerp(at(ix, iz + 1), at(ix + 1, iz + 1), fx), fz);
+  const ix = Math.floor(x), iz = Math.floor(z), M = NOISE_SIZE - 1;
+  const fx = smoothstep(x - ix, 0, 1), fz = smoothstep(z - iz, 0, 1), i = ix & M, k = (ix + 1) & M, row = (iz & M) * NOISE_SIZE, next = ((iz + 1) & M) * NOISE_SIZE;
+  return lerp(lerp(noiseTable[row + i], noiseTable[row + k], fx), lerp(noiseTable[next + i], noiseTable[next + k], fx), fz);
 }
+
+for (const island of islands) if (island.continent) Object.assign(island, traceCoast(island)); // brzeg kontynentu korzysta z noise()
 
 export const shoreRadiusAt = ({ radius, phase }, angle) =>
   radius + Math.sin(angle * 2 + phase[0]) + 0.7 * Math.sin(angle * 3 + phase[1]) + 0.5 * Math.sin(angle * 5 + phase[2]);
@@ -47,13 +50,66 @@ function traceShore(outline, phase) {
   };
   const radius = Math.max(...shore.map(([x, z]) => Math.hypot(x, z))), half = Math.ceil((radius + MARGIN) / FIELD_CELL), size = 2 * half + 1;
   const table = Float32Array.from({ length: size * size }, (_, k) => measure(((k % size) - half) * FIELD_CELL, (Math.floor(k / size) - half) * FIELD_CELL));
-  const field = (x, z) => {
+  const field = (x, z) => { // pole ma 1 m
     const u = x / FIELD_CELL + half, v = z / FIELD_CELL + half, i = Math.floor(u), j = Math.floor(v);
-    if (i < 0 || j < 0 || i >= size - 1 || j >= size - 1) return measure(x, z);
+    if (i < 0 || j < 0 || i >= size - 1 || j >= size - 1) { // daleko na morzu wystarczy przybliżenie
+      const nearX = Math.min(half - 0.01, Math.max(-half, x)), nearZ = Math.min(half - 0.01, Math.max(-half, z));
+      return field(nearX, nearZ) - Math.hypot(x - nearX, z - nearZ);
+    }
     const k = j * size + i;
     return lerp(lerp(table[k], table[k + 1], u - i), lerp(table[k + size], table[k + size + 1], u - i), v - j);
   };
   return { radius, field };
+}
+
+// Długi brzeg kontynentu. Odległość od każdego odcinka byłaby za wolna, więc każde pole siatki przejmuje najbliższy odcinek od sąsiadów.
+function traceCoast({ outline, seed }) {
+  const { fieldCell: cell, fieldMargin, coastRough } = CONTINENT, n = outline.length, shore = [], shift = seed % 50;
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, d] = [n - 1, 0, 1, 2].map((o) => outline[(i + o) % n]), pieces = Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / 8);
+    for (let k = 0; k < pieces; k++) {
+      const t = k / pieces, at = [0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3));
+      shore.push(at.map((v, q) => v + coastRough.reduce((sum, [size, power], r) => sum + 2 * power * (noise(at[0] / size + shift + 20 * q, at[1] / size + shift + 9 * r) - 0.5), 0)));
+    }
+  }
+  const count = shore.length, radius = Math.max(...shore.map(([x, z]) => Math.hypot(x, z))), half = Math.ceil((radius + fieldMargin) / cell), size = 2 * half + 1;
+  const away = (k, i) => { // kwadrat odległości pola k od odcinka i
+    const x = ((k % size) - half) * cell, z = (Math.floor(k / size) - half) * cell, [ax, az] = shore[i], [bx, bz] = shore[(i + 1) % count], dx = bx - ax, dz = bz - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
+  };
+  const nearest = new Int16Array(size * size).fill(-1), squares = new Float64Array(size * size).fill(Infinity);
+  const offer = (k, i) => {
+    if (i < 0 || nearest[k] === i) return;
+    const d = away(k, i);
+    if (d < squares[k]) [squares[k], nearest[k]] = [d, i];
+  };
+  shore.forEach(([x, z], i) => {
+    const u = Math.round(x / cell) + half, v = Math.round(z / cell) + half;
+    for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) offer((v + b) * size + u + a, i);
+  });
+  for (let round = 0; round < 2; round++) {
+    for (let v = 1; v < size - 1; v++) for (let u = 1; u < size - 1; u++) { const k = v * size + u; for (const o of [-1, -size, -size - 1, -size + 1]) offer(k, nearest[k + o]); }
+    for (let v = size - 2; v > 0; v--) for (let u = size - 2; u > 0; u--) { const k = v * size + u; for (const o of [1, size, size + 1, size - 1]) offer(k, nearest[k + o]); }
+  }
+  const table = new Float32Array(size * size);
+  for (let v = 0; v < size; v++) { // dodatnie na lądzie: wzdłuż rzędu każde przecięcie brzegu zmienia stronę
+    const z = (v - half) * cell, cuts = [];
+    for (let i = 0; i < count; i++) { const [ax, az] = shore[i], [bx, bz] = shore[(i + 1) % count]; if (az > z !== bz > z) cuts.push(ax + ((z - az) / (bz - az)) * (bx - ax)); }
+    cuts.sort((a, b) => a - b);
+    for (let u = 0, passed = 0; u < size; u++) {
+      while (passed < cuts.length && cuts[passed] <= (u - half) * cell) passed++;
+      const k = v * size + u;
+      table[k] = (passed % 2 ? 1 : -1) * Math.min(Math.sqrt(squares[k]), radius);
+    }
+  }
+  const edge = (half - 1) * cell - 0.01;
+  const field = (x, z) => {
+    const nearX = Math.min(edge, Math.max(-edge, x)), nearZ = Math.min(edge, Math.max(-edge, z)), u = nearX / cell + half, v = nearZ / cell + half, i = Math.floor(u), j = Math.floor(v), k = j * size + i;
+    const value = lerp(lerp(table[k], table[k + 1], u - i), lerp(table[k + size], table[k + size + 1], u - i), v - j);
+    return nearX === x && nearZ === z ? value : value - Math.hypot(x - nearX, z - nearZ); // dalej na morzu wystarczy przybliżenie
+  };
+  return { radius, reach: edge, field };
 }
 
 // Metry do linii wody tej wyspy, ujemne w morzu.

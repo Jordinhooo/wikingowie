@@ -1,5 +1,5 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
-import { BOAT, PLAYER, WEAPONS, WIND } from './config.js';
+import { BOAT, PLAYER, VIEW, WEAPONS, WIND } from './config.js';
 import { HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS } from './net.js';
 import { cleanName, parseLook } from './remote.js';
@@ -7,6 +7,7 @@ import { cleanName, parseLook } from './remote.js';
 const $ = (selector) => document.querySelector(selector);
 const STORAGE_KEY = 'wikingowie', MESSAGE_KEY = 'wikingowie-komunikat';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 znaki, bez mylących 0/O i 1/I
+const VIEW_KEY = 'wikingowie-widok';
 const TOAST_MS = 4500, WARNING_MS = 12000;
 
 const cleanCode = (text) => text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
@@ -33,6 +34,16 @@ function saveProfile(profile) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch { /* tryb prywatny: gramy bez zapisu */ }
 }
 
+// Odległość rysowania zapamiętana w tej przeglądarce.
+export function loadView() {
+  try {
+    const meters = Number(localStorage.getItem(VIEW_KEY));
+    return meters >= VIEW.range[0] && meters <= VIEW.range[1] ? meters : VIEW.distance;
+  } catch {
+    return VIEW.distance;
+  }
+}
+
 // Komunikat, który ma się pokazać w menu po ponownym wczytaniu strony.
 export function keepMessage(text) {
   try { sessionStorage.setItem(MESSAGE_KEY, text); } catch { /* bez komunikatu też da się grać */ }
@@ -48,7 +59,7 @@ export function takeMessage() {
   }
 }
 
-// actions: { onProfile({ name, color, hair, skin }), onEnter({ name, color, hair, skin, room }), onResume(), onLeave(), onVolume(volume, muted), onWeapon(key), onCloseWeapons() }
+// actions: { onProfile({ name, color, hair, skin }), onEnter({ name, color, hair, skin, room }), onResume(), onLeave(), onVolume(volume, muted), onView(meters), onWeapon(key), onCloseWeapons() }
 export function createUI(actions, { volume, muted }) {
   const menu = $('#menu'), screens = Object.fromEntries([...menu.querySelectorAll('section')].map((section) => [section.id, section]));
   let trail = []; // otwarte zakładki po kolei, ostatnia jest na ekranie
@@ -108,6 +119,17 @@ export function createUI(actions, { volume, muted }) {
   mutedInput.checked = muted;
   for (const input of [volumeInput, mutedInput])
     input.addEventListener('input', () => actions.onVolume(volumeInput.value / 100, mutedInput.checked));
+
+  const distanceInput = $('#distance'), distanceText = $('#view output');
+  const showDistance = () => { distanceText.textContent = `${distanceInput.value} m`; };
+  Object.assign(distanceInput, { min: VIEW.range[0], max: VIEW.range[1], step: VIEW.step });
+  distanceInput.value = loadView();
+  showDistance();
+  distanceInput.addEventListener('input', () => {
+    showDistance();
+    try { localStorage.setItem(VIEW_KEY, distanceInput.value); } catch { /* bez zapisu też działa */ }
+    actions.onView(Number(distanceInput.value));
+  });
 
   // ---------- okno z bronią ----------
 

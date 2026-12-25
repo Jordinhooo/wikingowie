@@ -43,7 +43,7 @@ export function createMountains(scene) {
     }
   const parts = [...faces].map(([color, positions]) =>
     paint(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)), color, random));
-  const mesh = new THREE.Mesh(mergeGeometries(parts), lowPolyMaterial());
+  const mesh = new THREE.Mesh(mergeGeometries(parts), Object.assign(lowPolyMaterial(), { defines: { STANDARD: '', FAR_MOUNTAINS: '' } }));
   scene.add(mesh);
   return mesh;
 }

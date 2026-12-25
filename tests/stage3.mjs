@@ -1,7 +1,7 @@
 // Sprawdza walkę i skok: najpierw zasady i liczby z CLAUDE.md, potem prawdziwe ciosy między kartami (?net=local).
 // Uruchomienie: npm test. Zrzuty ekranu trafiają do tests/shots.
 import { aim, attackOf, createFighter, parseEvent, swingClipTime } from '../src/combat.js';
-import { runTest, shots } from './helpers.mjs';
+import { runTest, shots, steady } from './helpers.mjs';
 
 const near = (a, b, tolerance = 0.01) => Math.abs(a - b) <= tolerance;
 const FRONT = [0, -1]; // cios nadchodzi z +Z, a broniący patrzy w +Z (yaw 0)
@@ -184,6 +184,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
         player.placeAt(0, z, yaw);
       }, [z, yaw, stamina, block]);
     await a.waitForTimeout(450);
+    await Promise.all([steady(a), steady(b)]);
   };
   const look = (page) => page.evaluate(() => {
     const { player, remotes } = __game, f = player.fighter, [other] = remotes.positions();

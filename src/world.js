@@ -3,9 +3,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { beyondLimit, depthAt, holdInside, inlandOf, islands, nearestIsland, noise, shoreDistance, shoreRadiusAt } from './coast.js';
-import { CAMERA, GROVES, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PIER, PLAYER, SEA, SMITHY, VILLAGE, WALL, WORLD } from './config.js';
+import { CAMERA, CONTINENT, FLORA, GROVES, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PIER, PLAYER, SEA, SMITHY, VILLAGE, VIEW, WORLD } from './config.js';
+import { continentAt, continents, growTile, landHeight } from './continent.js';
+import { createFlora } from './flora.js';
 import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
 import { makeWater, waveHeight, waveTop } from './sea.js';
+import { createTerrain } from './terrain.js';
+import './haze.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const [home] = islands;
@@ -29,10 +33,10 @@ function shapeHeight(x, z) {
 }
 
 // Teren to siatka trójkątów równobocznych. Punkt (i, j) leży w x = (i + j/2) * cell, z = j * ROW.
-// Każda wyspa ma swój wycinek tej siatki, a poza nimi jest równe dno.
+// Każda mała wyspa ma swój wycinek tej siatki, kontynenty dostają go kawałkami, a poza nimi jest równe dno.
 const ROW = WORLD.cell * Math.sqrt(3) / 2;
 const gridX = (i, j) => (i + j / 2) * WORLD.cell;
-const patches = islands.map((island) => {
+const patches = islands.filter((island) => !island.continent).map((island) => {
   const reach = island.radius + WORLD.terrainMargin, rows = Math.ceil(reach / ROW) + 1, cols = Math.ceil(reach / WORLD.cell + rows / 2) + 1;
   const middleJ = Math.round(island.z / ROW), middleI = Math.round(island.x / WORLD.cell - middleJ / 2);
   const patch = { island, reach, rows, cols, width: cols * 2 + 1, fromI: middleI - cols, fromJ: middleJ - rows, heights: null };
@@ -47,7 +51,31 @@ function gridHeight(i, j) {
     const a = i - fromI, b = j - fromJ;
     if (a >= 0 && b >= 0 && a < width && b <= rows * 2) return heights[b * width + a];
   }
-  return -WORLD.seaDepth;
+  return landGrid(i, j, true);
+}
+
+// Wysokości kontynentu: kawałek siatki liczymy raz, gdy zapyta o niego ktokolwiek, także o miejsce daleko od nas.
+const SIDE = CONTINENT.cellTiles, landTiles = new Map();
+let lastKey = NaN, lastTile = null;
+const landPoint = (i, j) => {
+  const x = gridX(i, j), z = j * ROW, land = continentAt(x, z);
+  return land ? Math.fround(landHeight(land, x, z)) : -WORLD.seaDepth; // zaokrąglone tak samo jak w tablicy, więc z niej i bez niej wychodzi ta sama liczba
+};
+// keep: czy zapamiętać cały kawałek. Rysowanie dalekich okolic potrzebuje tylko pojedynczych punktów, a wynik jest ten sam.
+function landGrid(i, j, keep) {
+  const a = Math.floor(i / SIDE), b = Math.floor(j / SIDE), key = a * 65536 + b;
+  if (key !== lastKey) {
+    let tile = landTiles.get(key);
+    if (tile === undefined) {
+      if (!keep) return landPoint(i, j);
+      const x = gridX((a + 0.5) * SIDE, (b + 0.5) * SIDE), z = (b + 0.5) * SIDE * ROW, land = continentAt(x, z);
+      const sea = continents.every((c) => Math.hypot(x - c.x, z - c.z) > c.reach * 1.5) || (land && inlandOf(land, x, z) < -SIDE * WORLD.cell * 2);
+      tile = sea ? null : Float32Array.from({ length: SIDE * SIDE }, (_, n) => landPoint(a * SIDE + (n % SIDE), b * SIDE + Math.floor(n / SIDE)));
+      landTiles.set(key, tile);
+    }
+    [lastKey, lastTile] = [key, tile];
+  }
+  return lastTile ? lastTile[(j - b * SIDE) * SIDE + i - a * SIDE] : -WORLD.seaDepth;
 }
 
 const SMOOTH_POINTS = [0.5, 1].flatMap((share, ring) => Array.from({ length: 6 }, (_, i) => {
@@ -56,15 +84,16 @@ const SMOOTH_POINTS = [0.5, 1].flatMap((share, ring) => Array.from({ length: 6 }
 }));
 
 // Wysokość dokładnie na narysowanym trójkącie, więc stopy nie wiszą i nie zapadają się.
-export function heightAt(x, z) {
+export const heightAt = (x, z) => onTriangle(gridHeight, x, z);
+function onTriangle(point, x, z) {
   const v = z / ROW, u = x / WORLD.cell - v / 2;
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
-  const right = gridHeight(i + 1, j), below = gridHeight(i, j + 1);
+  const right = point(i + 1, j), below = point(i, j + 1);
   if (fu + fv <= 1) {
-    const near = gridHeight(i, j);
+    const near = point(i, j);
     return near + fu * (right - near) + fv * (below - near);
   }
-  const far = gridHeight(i + 1, j + 1);
+  const far = point(i + 1, j + 1);
   return far + (1 - fu) * (below - far) + (1 - fv) * (right - far);
 }
 
@@ -109,7 +138,7 @@ const sandLimit = (x, z) => WORLD.sandHeight[0] + WORLD.sandHeight[1] * noise(x 
 
 // ---------- drzewa i kamienie ----------
 
-// { kind, variant, x, z, scale, turn, radius, top, island }
+// Drzewa i kamienie małych wysp: { kind, variant, x, z, scale, turn, radius, top, island }. Te z kontynentu daje floraTile().
 export const obstacles = placeObstacles();
 
 function placeObstacles() {
@@ -197,6 +226,17 @@ export function surfaceAt(x, z, y) {
   return height < sandLimit(x, z) || pathEdge(x, z) < 0 ? 'sand' : 'grass';
 }
 
+// ---------- rośliny kontynentu ----------
+
+// Rośliny z kawałka (tx, tz) o boku FLORA.tile, zapamiętane po pierwszym pytaniu. Te same dla kolizji i dla rysowania.
+const floraTiles = new Map(), farPoint = (i, j) => landGrid(i, j, false);
+export function floraTile(tx, tz) {
+  const key = tx * 65536 + tz;
+  let list = floraTiles.get(key);
+  if (!list) floraTiles.set(key, list = growTile(tx, tz, (x, z) => onTriangle(farPoint, x, z)));
+  return list;
+}
+
 // ---------- kolizje ----------
 
 // Oprócz drzew i kamieni: budynki i postacie niezależne, które dopisują się same.
@@ -213,6 +253,28 @@ export function addSolids({ circles = [], boxes = [], covers = [], decks = [] })
   solids.circles.push(...circles);
   solids.boxes.push(...boxes);
   solids.covers.push(...covers);
+  nearby.clear();
+}
+
+// Przedmioty w pobliżu punktu. Każde pole mapy zapamiętuje swoją krótką listę, więc nikt nie przegląda całego świata.
+// Kawałek kontynentu może tu później dostać też inne kolizje, na przykład ściany domów.
+const NEAR_CELL = 12, NEAR_REACH = 3.5, nearby = new Map();
+let nearKey = NaN, nearList = null;
+function near(x, z) {
+  const a = Math.floor(x / NEAR_CELL), b = Math.floor(z / NEAR_CELL), key = a * 65536 + b;
+  if (key === nearKey && nearby.size) return nearList;
+  nearKey = key;
+  nearList = nearby.get(key);
+  if (nearList) return nearList;
+  const west = a * NEAR_CELL - NEAR_REACH, north = b * NEAR_CELL - NEAR_REACH, size = NEAR_CELL + 2 * NEAR_REACH;
+  const inside = (o, reach) => o.x + reach > west && o.x - reach < west + size && o.z + reach > north && o.z - reach < north + size;
+  const circles = solids.circles.filter((o) => inside(o, o.radius));
+  for (let tz = Math.floor(north / FLORA.tile); tz <= Math.floor((north + size) / FLORA.tile); tz++)
+    for (let tx = Math.floor(west / FLORA.tile); tx <= Math.floor((west + size) / FLORA.tile); tx++) for (const o of floraTile(tx, tz)) if (inside(o, o.radius)) circles.push(o);
+  nearList = { circles, boxes: solids.boxes.filter((o) => inside(o, Math.hypot(o.halfX, o.halfZ))) };
+  if (nearby.size > 5000) nearby.clear();
+  nearby.set(key, nearList);
+  return nearList;
 }
 
 const intoBox = (b, x, z) => ({ x: (x - b.x) * b.cos - (z - b.z) * b.sin, z: (x - b.x) * b.sin + (z - b.z) * b.cos });
@@ -243,12 +305,13 @@ export function supportAt(x, z, y) {
   const reach = y + WORLD.stepHeight;
   let height = heightAt(x, z), object = null;
   const offer = (top, thing) => { if (top <= reach && top > height) [height, object] = [top, thing]; };
-  for (const o of solids.circles) {
+  const { circles, boxes } = near(x, z);
+  for (const o of circles) {
     if (!o.stand) continue;
     const d = Math.hypot(x - o.x, z - o.z) / o.stand.radius;
     if (d < 1) offer(o.stand.top - o.stand.drop * d * d, o);
   }
-  for (const b of solids.boxes) {
+  for (const b of boxes) {
     if (!b.stand) continue;
     const local = intoBox(b, x, z), edge = WORLD.footRadius;
     if (Math.abs(local.x) < b.halfX + edge && Math.abs(local.z) < b.halfZ + edge) offer(b.top, b);
@@ -262,16 +325,17 @@ export function supportAt(x, z, y) {
 
 // Czy ktoś stoi obok przedmiotu za blisko, na przykład tuż po spadnięciu z jego krawędzi.
 export function overlapsObject(pos) {
-  const free = { x: pos.x, z: pos.z };
-  for (const b of solids.boxes) if (b.stand && !isOverBox(b, pos)) leaveBox(b, free);
-  for (const o of solids.circles) if (o.stand && !isOverCircle(o, pos)) leaveCircle(o, free);
+  const free = { x: pos.x, z: pos.z }, { circles, boxes } = near(pos.x, pos.z);
+  for (const b of boxes) if (b.stand && !isOverBox(b, pos)) leaveBox(b, free);
+  for (const o of circles) if (o.stand && !isOverCircle(o, pos)) leaveCircle(o, free);
   for (const deck of solids.decks) deck.push(Object.assign(free, { y: pos.y }), false);
   return Math.hypot(free.x - pos.x, free.z - pos.z) > 0.01;
 }
 
 // Kto spada z krawędzi, zsuwa się z przedmiotu łagodnie zamiast odskoczyć w jednej klatce.
 function slideOff(pos) {
-  for (const thing of [...solids.boxes, ...solids.circles]) {
+  const { circles, boxes } = near(pos.x, pos.z);
+  for (const thing of [...boxes, ...circles]) {
     if (!thing.stand) continue;
     const isBox = thing.halfX !== undefined;
     if (isBox ? isOverBox(thing, pos) : isOverCircle(thing, pos)) continue;
@@ -297,10 +361,11 @@ function leaveCircle(o, pos) {
 function resolveCollisions(pos, falling) {
   if (falling) slideOff(pos);
   for (let pass = 0; pass < 12; pass++) { // w klinie między dwoma przedmiotami trzeba kilku przybliżeń
+    const { circles, boxes } = near(pos.x, pos.z);
     let touched = false;
     for (const deck of solids.decks) if (deck.push(pos, falling)) touched = true; // łódź pierwsza: ściśnięty między nią a pomostem nie wejdzie w pomost
-    for (const b of solids.boxes) if (!(falling && b.stand) && !isOverBox(b, pos) && leaveBox(b, pos)) touched = true;
-    for (const o of solids.circles) if (!(falling && o.stand) && !isOverCircle(o, pos) && leaveCircle(o, pos)) touched = true;
+    for (const b of boxes) if (!(falling && b.stand) && !isOverBox(b, pos) && leaveBox(b, pos)) touched = true;
+    for (const o of circles) if (!(falling && o.stand) && !isOverCircle(o, pos) && leaveCircle(o, pos)) touched = true;
     if (!touched) break;
   }
   holdInside(pos);
@@ -318,8 +383,9 @@ export function moveWithCollisions(pos, dx, dz, falling = false) {
 
 // Czy punkt leży w drzewie, kamieniu, ścianie albo dachu, z zapasem `margin`.
 export function insideSolid(x, y, z, margin = 0) {
-  for (const o of solids.circles) if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return true;
-  for (const b of solids.boxes) {
+  const { circles, boxes } = near(x, z);
+  for (const o of circles) if (y < o.top + margin && Math.hypot(x - o.x, z - o.z) < o.radius + margin) return true;
+  for (const b of boxes) {
     if (b.solidAt || y > b.top + margin || y < b.bottom - margin) continue;
     const local = intoBox(b, x, z);
     if (Math.abs(local.x) < b.halfX + margin && Math.abs(local.z) < b.halfZ + margin) return true;
@@ -341,17 +407,18 @@ const NARROW = 0.7; // postacie niezależne: strzała tkwi w ciele, nie obok
 // Czy w tym punkcie strzała już w czymś tkwi.
 export function arrowBlocked(x, y, z) {
   if (y <= heightAt(x, z)) return true;
-  for (const o of solids.circles) {
+  const { circles, boxes } = near(x, z);
+  for (const o of circles) {
     const dx = x - o.x, dz = z - o.z, reach = Math.hypot(dx, dz);
     if (!o.kind) {
       if (y < o.top && reach < o.radius * (o.full ? 1 : NARROW)) return true;
       continue;
     }
     if (reach > 1.7 * o.scale) continue;
-    const sin = Math.sin(o.turn), cos = Math.cos(o.turn), base = heightAt(o.x, o.z) - OBSTACLES[o.kind].sink * o.scale;
+    const sin = Math.sin(o.turn), cos = Math.cos(o.turn), base = o.base ?? heightAt(o.x, o.z) - OBSTACLES[o.kind].sink * o.scale;
     if (VISIBLE[o.kind]((dx * cos - dz * sin) / o.scale, (y - base) / o.scale, (dx * sin + dz * cos) / o.scale)) return true;
   }
-  for (const b of solids.boxes) {
+  for (const b of boxes) {
     if (y > b.top || y < b.bottom) continue;
     const local = intoBox(b, x, z);
     if (Math.abs(local.x) < b.halfX && Math.abs(local.z) < b.halfZ && (!b.solidAt || b.solidAt(local.x, y))) return true;
@@ -419,13 +486,16 @@ function makeTerrain({ island, reach, fromI, fromJ, width, rows }) {
   return mesh;
 }
 
+const makeShape = { pine: makePine, oak: makeOak, rock: makeRock };
+const treeShapes = Object.keys(OBSTACLES).map((kind, k) => Array.from({ length: OBSTACLE_VARIANTS }, (_, variant) => makeShape[kind](WORLD.seed + 100 * (k + 1) + variant)));
+
 function makeObstacleMeshes() {
-  const make = { pine: makePine, oak: makeOak, rock: makeRock }, material = lowPolyMaterial(), meshes = [];
+  const material = lowPolyMaterial(), meshes = [];
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), scale = new THREE.Vector3();
   const rotation = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   Object.keys(OBSTACLES).forEach((kind, k) => {
     for (let variant = 0; variant < OBSTACLE_VARIANTS; variant++) {
-      const geometry = make[kind](WORLD.seed + 100 * (k + 1) + variant);
+      const geometry = treeShapes[k][variant];
       islands.forEach((_, island) => { // osobno dla każdej wyspy, więc tej za plecami nie rysujemy
         const list = obstacles.filter((o) => o.kind === kind && o.variant === variant && o.island === island);
         if (!list.length) return;
@@ -447,7 +517,7 @@ function makeSeabed() {
     new THREE.CircleGeometry(SEA.horizon, 48).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: '#2f7f92', roughness: 1 }),
   );
-  mesh.position.set(WALL.x, -WORLD.seaDepth - 0.05, WALL.z);
+  mesh.frustumCulled = false; // idzie za graczem, kolor jest wszędzie ten sam
   return mesh;
 }
 
@@ -475,7 +545,10 @@ function makeSky() {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(350, 32, 20), material);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1;
-  mesh.onBeforeRender = (renderer, scene, camera) => mesh.position.setFromMatrixPosition(camera.matrixWorld);
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    mesh.position.setFromMatrixPosition(camera.matrixWorld);
+    mesh.updateMatrixWorld(); // bez tego po odrodzeniu daleko stąd niebo mignęłoby na czarno
+  };
   return mesh;
 }
 
@@ -507,15 +580,34 @@ function makeSun() {
 }
 
 export function createWorld(scene) {
-  scene.fog = new THREE.Fog(LIGHT.horizon, LIGHT.fogNear, LIGHT.fogFar);
-  const water = makeWater(), { sun, follow } = makeSun();
-  scene.add(makeSky(), ...patches.map(makeTerrain), makeSeabed(), water.mesh, ...makeObstacleMeshes());
+  scene.fog = new THREE.Fog(LIGHT.horizon, 0, 1);
+  const water = makeWater(), { sun, follow } = makeSun(), seabed = makeSeabed();
+  const terrain = createTerrain(scene, { gridX, row: ROW, point: farPoint }), flora = createFlora(scene, treeShapes, floraTile);
+  scene.add(makeSky(), ...patches.map(makeTerrain), seabed, water.mesh, ...makeObstacleMeshes()); // drzewa małych wysp zostają na horyzoncie jako część sylwetki
   scene.add(new THREE.HemisphereLight('#d6ebff', '#8a7a52', LIGHT.sky), sun, sun.target);
+  let distance = 0;
+  // Odległość rysowania. Zmienia tylko grafikę u tego gracza.
+  const setView = (meters) => {
+    distance = clamp(meters, ...VIEW.range);
+    [scene.fog.near, scene.fog.far] = [distance * VIEW.fogStart, distance];
+  };
+  setView(VIEW.distance);
   return {
+    terrain, flora, setView,
+    get view() { return distance; },
+    // Wczytuje od razu wszystko wokół gracza, na przykład przed wejściem do gry.
+    prepare(pos) {
+      terrain.update(pos, distance, Infinity);
+      flora.update(pos, distance, Infinity);
+    },
     // seaTime: wspólny czas graczy, od którego zależą fale
     update(seaTime, playerPos, viewYaw) {
       water.update(seaTime, playerPos);
       follow(playerPos, viewYaw);
+      seabed.position.set(playerPos.x, -WORLD.seaDepth - 0.05, playerPos.z);
+      const started = performance.now(), budget = terrain.ready(playerPos) ? VIEW.budget : VIEW.hurry;
+      terrain.update(playerPos, distance, budget);
+      flora.update(playerPos, distance, Math.max(0.5, budget - (performance.now() - started)));
     },
   };
 }

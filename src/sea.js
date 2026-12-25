@@ -1,7 +1,7 @@
 // Morze: jedna funkcja wysokości fali dla grafiki, łodzi i wszystkiego, co pływa, wspólny czas graczy i tafla wody.
 import * as THREE from 'three';
 import { shoreDistance } from './coast.js';
-import { SEA, WALL } from './config.js';
+import { SEA } from './config.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
@@ -19,17 +19,25 @@ function openWave(x, z, time) {
   return y;
 }
 
-// Siła fal w danym miejscu: 1 na otwartym morzu, SEA.calm przy brzegu. Policzona raz, bo linia brzegu jest kosztowna.
-const CELL = 2.5, HALF = Math.ceil((WALL.radius + 20) / CELL), SIZE = 2 * HALF + 1;
-const strengths = Float32Array.from({ length: SIZE * SIZE }, (_, n) => {
-  const x = WALL.x + ((n % SIZE) - HALF) * CELL, z = WALL.z + (Math.floor(n / SIZE) - HALF) * CELL;
-  return lerp(SEA.calm, 1, smoothstep(-shoreDistance(x, z), SEA.calmStart, SEA.calmWidth));
-});
+// Siła fal w danym miejscu: 1 na otwartym morzu, SEA.calm przy brzegu. Linia brzegu jest kosztowna, więc każdy kwadrat morza
+// liczymy raz, gdy ktoś pierwszy raz o niego zapyta. Kwadrat w całości na otwartym morzu to null.
+const CELL = 2.5, TILE = 24, SIDE = TILE + 1, SPAN = TILE * CELL, strengths = new Map();
+function measureTile(tx, tz) {
+  if (shoreDistance((tx + 0.5) * SPAN, (tz + 0.5) * SPAN) < -(SEA.calmWidth + SPAN)) return null;
+  return Float32Array.from({ length: SIDE * SIDE }, (_, n) =>
+    lerp(SEA.calm, 1, smoothstep(-shoreDistance((tx * TILE + (n % SIDE)) * CELL, (tz * TILE + Math.floor(n / SIDE)) * CELL), SEA.calmStart, SEA.calmWidth)));
+}
+let lastKey = NaN, lastTile = null;
 function strengthAt(x, z) {
-  const u = (x - WALL.x) / CELL + HALF, v = (z - WALL.z) / CELL + HALF, i = Math.floor(u), j = Math.floor(v);
-  if (i < 0 || j < 0 || i >= SIZE - 1 || j >= SIZE - 1) return 1;
-  const n = j * SIZE + i;
-  return lerp(lerp(strengths[n], strengths[n + 1], u - i), lerp(strengths[n + SIZE], strengths[n + SIZE + 1], u - i), v - j);
+  const u = x / CELL, v = z / CELL, i = Math.floor(u), j = Math.floor(v), tx = Math.floor(i / TILE), tz = Math.floor(j / TILE), key = tx * 65536 + tz;
+  if (key !== lastKey) {
+    lastTile = strengths.get(key);
+    if (lastTile === undefined) strengths.set(key, lastTile = measureTile(tx, tz));
+    lastKey = key;
+  }
+  if (!lastTile) return 1;
+  const n = (j - tz * TILE) * SIDE + i - tx * TILE;
+  return lerp(lerp(lastTile[n], lastTile[n + 1], u - i), lerp(lastTile[n + SIDE], lastTile[n + SIDE + 1], u - i), v - j);
 }
 
 // Wysokość powierzchni wody w danej chwili wspólnego czasu.
@@ -50,7 +58,8 @@ export function createClock() {
       behind -= catchUp;
       time += dt + catchUp;
     },
-    hear(other) { behind = Math.max(behind, other - time); },
+    // waiting: ile sekund minęło od ostatniej klatki. Najbliższe advance() i tak je doliczy, więc nie są zaległością.
+    hear(other, waiting = 0) { behind = Math.max(behind, other - time - waiting); },
   };
 }
 
@@ -95,6 +104,7 @@ export function makeWater() {
         diffuseColor.rgb *= 1.0 + ${SEA.bright.toFixed(3)} * crest;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.93, 0.97), ${SEA.foam.toFixed(3)} * smoothstep(0.35, 0.9, crest));`);
   };
+  mesh.material.defines = { STANDARD: '', OPEN_SEA: '' }; // woda ginie w kolorze nieba, a nie lądu (haze.js)
   mesh.frustumCulled = false;
   const power = new Float32Array(inner), heights = new Float64Array(inner), { array } = position;
   let atX = NaN, atZ = NaN;

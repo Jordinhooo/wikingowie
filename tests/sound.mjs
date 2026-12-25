@@ -2,7 +2,7 @@
 // Uruchomienie: npm test
 import { SOUND } from '../src/config.js';
 import { SOUND_NAMES, renderSound, renderWaves } from '../src/sound.js';
-import { runTest } from './helpers.mjs';
+import { runTest, steady } from './helpers.mjs';
 
 // Średnia jasność dźwięku: ile razy na sekundę sygnał przechodzi przez zero.
 const brightness = (s) => { let n = 0; for (let i = 1; i < s.length; i++) if (s[i] > 0 !== s[i - 1] > 0) n++; return (n / s.length) * 22050; };
@@ -47,6 +47,7 @@ await runTest(5240, async ({ browser, url, check, watch }) => {
     await place(a, 0, 0, 0);
     await place(b, 0, 1.5, Math.PI, block);
     await a.waitForTimeout(400);
+    await Promise.all([steady(a), steady(b)]);
     await b.evaluate(([health, stamina]) => Object.assign(__game.player.fighter, { health, stamina }), [health, stamina]);
     await clear();
     await a.evaluate((heavy) => __game.player.attack(heavy), heavy);

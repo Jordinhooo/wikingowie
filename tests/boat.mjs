@@ -11,10 +11,10 @@ await runTest(5330, async ({ browser, url, check, watch }) => {
   check('wiatr zmienia się powoli i wieje w każdą stronę', fastest < 0.035 && spread.size === 8, `najszybciej ${((fastest * 180) / Math.PI).toFixed(1)}° na sekundę`);
   check('żagiel: najlepiej z wiatrem, z boku słabiej, pod wiatr wcale', sailPower(0) === 1 && Math.abs(sailPower(Math.PI / 2) - WIND.side) < 1e-6 && sailPower(Math.PI) === 0 && sailPower(WIND.deadAngle) < 1e-6 && sailPower(2) > 0);
 
-  const empty = { boxes: [], circles: [] }, far = { x: WALL.x, z: WALL.z + 60 };
+  const empty = { boxes: [], circles: [] }, middle = { x: 89, z: 12.5 }, far = { x: middle.x, z: middle.z + 60 }; // otwarte morze między małymi wyspami
   const make = (more) => ({ ...far, yaw: 0, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 0, ...more }), speedOf = (b) => Math.hypot(b.vx, b.vz);
   const run = (boat, seconds, steering = 0, wind = boat.yaw) => { for (let t = 0; t < seconds; t += 1 / 60) sail(boat, steering, wind, 1 / 60, empty); return boat; };
-  const speeds = [-1, 1, 2, 3].map((gear) => speedOf(run(make({ gear, yaw: Math.PI / 2, x: WALL.x - 60 }), 14))), against = speedOf(run(make({ gear: 3 }), 12, 0, Math.PI));
+  const speeds = [-1, 1, 2, 3].map((gear) => speedOf(run(make({ gear, yaw: Math.PI / 2, x: middle.x - 60 }), 14))), against = speedOf(run(make({ gear: 3 }), 12, 0, Math.PI));
   check('każdy bieg jest szybszy, a pod wiatr działają tylko wiosła', speeds[0] > 1.4 && speeds[1] > speeds[0] && speeds[2] > speeds[1] * 1.5 && speeds[3] > speeds[2] * 1.4 && against < 0.01, `${speeds.map((v) => v.toFixed(1)).join(', ')} m/s`);
   const start = make({ gear: 3 }), early = speedOf(run(start, 0.5));
   run(start, 7);
