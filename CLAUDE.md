@@ -72,7 +72,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Trawa leży co najmniej 0,6 m nad najwyższą falą, fale obmywają tylko piasek. Sprawdza to `tests/sea.mjs`.
 - Teren low poly: `flatShading`, kolory na wierzchołkach z lekkim rozrzutem na każdą ściankę, jak w postaci.
 - Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Średni poziom wody to y=0.
-- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 1250 m wokół wszystkich lądów. `holdInside()` cofa na okrąg, tak żeby gracz
+- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 2050 m wokół wszystkich lądów. `holdInside()` cofa na okrąg, tak żeby gracz
   ślizgał się wzdłuż ściany. Odrzut też nie może wypchnąć za nią. `beyondLimit()` mówi, o ile metrów miejsce leży za granicą.
 - Dno opada do 4 m ok. 24 m od brzegu.
 - Na głównej wyspie 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
@@ -86,7 +86,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Ścieżki to kolor terenu na drobniej podzielonych trójkątach, kształt ziemi się nie zmienia. Kroki brzmią na nich jak na piasku.
 - Pomost (`PIER`) wchodzi w plażę bez progu. Łódź na początku stoi burtą do jego końca. Cumy widać, dopóki się stamtąd nie ruszy.
 - Płot da się przeskoczyć, a strzały i kamera przechodzą między żerdziami (`solidAt` w kolizji).
-- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 1,7-1,9 km od jej środka, bez kolizji i cieni. We mgle bledną, ale nie znikają (`VIEW.mountainHaze`). Wioska, pomost i góry to po jednej siatce.
+- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 2,5-2,7 km od jej środka, bez kolizji i cieni. We mgle bledną, ale nie znikają (`VIEW.mountainHaze`). Wioska, pomost i góry to po jednej siatce.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
   Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. Ruchomy pokład łodzi to `solids.decks`. `insideSolid()` mówi, czy punkt w czymś leży.
 - Kolizje szukają tylko w pobliżu: `near(x, z)` w `world.js` zapamiętuje krótką listę dla każdego pola 12 m, razem z drzewami kontynentu. `world.obstacles` to tylko małe wyspy.
@@ -96,8 +96,13 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Kontynent
 
-- Ląd 1,8 x 1,7 km (2 km²), ok. 400 m na południe od głównej wyspy, opisany danymi w `ISLANDS` (`continent: true`): `outline`, `hills`, `crags`, `valleys`, `beaches`, `meadows`, `forests`.
-  Następny kontynent to następny taki wpis i powiększenie `WALL`. Rejs z pomostu na najbliższą plażę trwa ok. 110 s z dobrym wiatrem, a przejście lądu w poprzek 5-7 min.
+- Ląd 2,3 x 3,3 km (4,6 km²), ok. 350 m na południe od głównej wyspy, w kształcie z rysunku Jordana. Opisany danymi w `ISLANDS` (`continent: true`): `outline`, `lakes`, `hills`, `valleys`, `beaches`, `cliffs`, `meadows`, `deserts`, `forests`. Punkty są względem środka lądu.
+  Następny kontynent to następny taki wpis i powiększenie `WALL`. Rejs z pomostu na najbliższą plażę trwa ok. 2 min z dobrym wiatrem, przejście lądu w poprzek ok. 6 min, a z północy na południe ok. 11 min.
+- Jeziora (`lakes`) to dodatkowe linie brzegu na poziomie morza, więc plaża, dno, pływanie i odległość od wody działają tak samo jak nad morzem. Fale są tam zawsze małe (`inLake()` w `coast.js`).
+- Krainy zależą tylko od ziarna, miejsca i wysokości: pustynia (`desertAt()`, liczby w `CONTINENT.desert`) i śnieg (`aboveSnow()`, `CONTINENT.snow`). To sam wygląd, bez wpływu na zasady gry. Kroki brzmią na nich jak na piasku (`softGround()`).
+  Rośliny krain (`snowPine`, `deadTree`, `bush`) są w `OBSTACLES` bez `count`, dlatego małe wyspy ich nie losują. Nowe rodzaje dopisuj na końcu, bo kolejność wyznacza ziarno kształtów.
+- Góry z `sharp` zwężają się ku szczytowi, najwyższa ma ok. 175 m. Skała jest tam, gdzie jest stromo i skaliście (`cragAt()`, `cliffAt()`), a przejście musi być szerokie, bo wąski próg szumu daje z góry cienkie szare kreski.
+- Śnieg na dalekiej sylwetce poznaje shader mgły po jasnym kolorze ścianki (`VIEW.snowHaze`).
 - `meadows` to duże, prawie płaskie polany bez drzew, zostawione pod budowanie. Wszędzie da się wejść, także na skały.
 - Wysokość liczy `landHeight()` w punktach tej samej siatki trójkątów 1,6 m co na wyspach. `heightAt()` zależy tylko od ziarna i miejsca. Kawałki wysokości, roślin i siły fal liczą się przy pierwszym pytaniu, dla dowolnego miejsca,
   więc zasady gry działają tam, gdzie jest którykolwiek gracz, a nie tam, gdzie coś narysowano. Nie używaj w nich niczego z `terrain.js` ani `flora.js`.
@@ -109,7 +114,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Mgła (`haze.js`) podmienia fragmenty shaderów three.js. Ląd ginie w kolorze `VIEW.landHaze`, a woda w kolorze nieba (`OPEN_SEA`), dlatego za granicą rysowania zostaje sylwetka z tych samych, najrzadszych kawałków.
 - Odległość rysowania: suwak w „Ustawieniach”, 300-2000 m, na start 900 m, w `localStorage` (`wikingowie-widok`), `island.setView()`. Zmienia tylko grafikę.
 - Odradzanie jest zawsze na głównej wyspie. Łódź jest jedna, więc zostawiona na kontynencie nie wraca sama.
-- Sprawdza to `tests/continent.mjs`, a płynność mierzy `node tests/speed.mjs 300,900,2000` (`--long`: 5 minut biegu, `--vsync`: z limitem ekranu, `--root=folder`: inna wersja gry).
+- Sprawdza to `tests/continent.mjs`, a płynność mierzy `node tests/speed.mjs 300,900,2000` (także jezioro, pustynia i widok ze szczytu, `--long`: 5 minut biegu, `--vsync`: z limitem ekranu, `--root=folder`: inna wersja gry).
 
 ## Łódź
 

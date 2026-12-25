@@ -4,6 +4,9 @@ import { FLORA, ISLANDS, VIEW, WALL } from '../src/config.js';
 import { runTest, shots } from './helpers.mjs';
 
 const LAND = ISLANDS.find((island) => island.continent);
+const spread = (list, q) => list.map((p) => Math.abs(p[q])), HALF = [0, 1].map((q) => Math.max(...spread(LAND.outline, q)) + 100); // połowa szerokości i długości z zapasem
+const middle = (line) => [0, 1].map((q) => line.reduce((sum, p) => sum + p[q], 0) / line.length);
+const LAKES = LAND.lakes.map(middle), PEAK = LAND.hills.reduce((a, b) => (b.height > a.height ? b : a)), DESERT = LAND.deserts[0];
 
 await runTest(5340, async ({ browser, url, check, watch }) => {
   const context = await browser.newContext();
@@ -28,29 +31,31 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
 
   // ---------- ta sama mapa ----------
   // Każda strona pyta w innej kolejności i ma inną odległość rysowania, a Bruno chodził już po lądzie.
-  await b.evaluate(({ x, z }) => { const { island, player } = __game; for (const k of [-600, 0, 500]) island.prepare({ x: x + k, y: 0, z: z + k / 2 }); island.prepare(player.pos); }, LAND);
-  const mapOf = (page, back) => page.evaluate(([LAND, FLORA, back]) => {
+  await b.evaluate(({ x, z }) => { const { island, player } = __game; for (const k of [-600, 0, 500]) island.prepare({ x: x + k, y: 0, z: z + k * 2 }); island.prepare(player.pos); }, LAND);
+  const mapOf = (page, back) => page.evaluate(([LAND, FLORA, HALF, back]) => {
     const { world } = __game, heights = [], trees = [], spots = [];
     for (let i = 0; i < 6000; i++) spots.push(i);
     if (back) spots.reverse();
-    for (const i of spots) heights[i] = world.heightAt(LAND.x + ((i * 733.37) % 2100) - 1050, LAND.z + ((i * 419.71) % 2100) - 1050);
-    const from = [LAND.x, LAND.z].map((v) => Math.floor((v - 950) / FLORA.tile)), count = Math.ceil(1900 / FLORA.tile);
-    const order = Array.from({ length: count * count }, (_, i) => i);
+    for (const i of spots) heights[i] = world.heightAt(LAND.x + ((i * 733.37) % (2 * HALF[0])) - HALF[0], LAND.z + ((i * 419.71) % (2 * HALF[1])) - HALF[1]);
+    const from = [LAND.x, LAND.z].map((v, q) => Math.floor((v - HALF[q]) / FLORA.tile)), [count, rows] = HALF.map((v) => Math.ceil((2 * v) / FLORA.tile) + 1);
+    const order = Array.from({ length: count * rows }, (_, i) => i);
     if (back) order.reverse();
     for (const i of order) trees[i] = world.floraTile(from[0] + (i % count), from[1] + Math.floor(i / count));
     window.flora = trees.flat();
     return { heights: heights.join(), trees: JSON.stringify(trees), count: Object.groupBy ? Object.fromEntries(Object.entries(Object.groupBy(window.flora, (o) => o.kind)).map(([k, v]) => [k, v.length])) : {} };
-  }, [LAND, FLORA, back]);
+  }, [LAND, FLORA, HALF, back]);
   const [mapA, mapB] = await Promise.all([mapOf(a, false), mapOf(b, true)]);
   check('teren i rośliny kontynentu takie same na dwóch stronach', mapA.heights === mapB.heights && mapA.trees === mapB.trees, `6000 wysokości i wszystkie rośliny: ${JSON.stringify(mapA.count)}, widok ${VIEW.range.join(' i ')} m`);
 
-  const shape = await a.evaluate(([LAND, small]) => {
-    const { world } = __game, out = { area: 0, top: 0, low: 99, grass: 9, west: 0, east: 0, north: 1e9, south: 0, gap: 1e9, steep: 0, flat: [], beaches: [], pairs: 9, wet: 9, sands: 0 };
-    for (let x = -950; x <= 950; x += 6) for (let z = -950; z <= 950; z += 6) {
+  const shape = await a.evaluate(([LAND, small, HALF]) => {
+    const { world } = __game, out = { area: 0, top: 0, low: 99, grass: 9, west: 0, east: 0, north: 1e9, south: 0, gap: 1e9, steep: 0, flat: [], beaches: [], pairs: 9, wet: 9, sands: 0, desert: 0, snow: 0, lakes: [] };
+    for (let x = -HALF[0]; x <= HALF[0]; x += 6) for (let z = -HALF[1]; z <= HALF[1]; z += 6) {
       const X = LAND.x + x, Z = LAND.z + z, inland = world.shoreDistance(X, Z);
       if (inland <= 0) continue;
       const h = world.heightAt(X, Z);
       out.area += 36;
+      if (h > 60 && world.surfaceAt(X, Z) === 'sand') out.snow += 36;
+      if (h < 30 && inland > 25 && z > 700 && world.surfaceAt(X, Z) === 'sand') out.desert += 36;
       out.top = Math.max(out.top, h);
       if (inland > 40) out.low = Math.min(out.low, h);
       if (world.surfaceAt(X, Z) === 'grass') out.grass = Math.min(out.grass, h - world.waveTop(X, Z));
@@ -62,6 +67,18 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
       let low = 99, high = -99;
       for (let i = 0; i < 400; i++) { const r = m.radius * Math.sqrt(i / 400), h = world.heightAt(LAND.x + m.x + Math.cos(i * 2.4) * r, LAND.z + m.z + Math.sin(i * 2.4) * r); low = Math.min(low, h); high = Math.max(high, h); }
       out.flat.push([high - low, window.flora.filter((o) => Math.hypot(o.x - LAND.x - m.x, o.z - LAND.z - m.z) < m.radius).length]);
+    }
+    // Jeziora: cała woda wewnątrz linii brzegu, tylko małe fale, a dookoła suchy ląd.
+    for (const line of LAND.lakes) {
+      const xs = line.map((p) => p[0]), zs = line.map((p) => p[1]), lake = { area: 0, deep: 0, wave: 0, long: Math.max(...line.flatMap((p) => line.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))) };
+      for (let x = Math.min(...xs) - 30; x < Math.max(...xs) + 30; x += 2) for (let z = Math.min(...zs) - 30; z < Math.max(...zs) + 30; z += 2) {
+        const X = LAND.x + x, Z = LAND.z + z;
+        if (world.shoreDistance(X, Z) >= 0) continue;
+        lake.area += 4;
+        lake.deep = Math.min(lake.deep, world.heightAt(X, Z));
+        lake.wave = Math.max(lake.wave, world.waveTop(X, Z));
+      }
+      out.lakes.push(lake);
     }
     // Szerokość piasku od linii wody w środku każdej plaży.
     for (const spot of LAND.beaches) {
@@ -77,19 +94,21 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
     for (const o of window.flora) { const key = `${Math.floor(o.x / 6)},${Math.floor(o.z / 6)}`; cells.set(key, [...(cells.get(key) ?? []), o]); out.wet = Math.min(out.wet, world.heightAt(o.x, o.z)); }
     for (const o of window.flora) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of cells.get(`${Math.floor(o.x / 6) + i},${Math.floor(o.z / 6) + j}`) ?? []) if (p !== o) out.pairs = Math.min(out.pairs, Math.hypot(o.x - p.x, o.z - p.z) - o.radius - p.radius);
     return out;
-  }, [LAND, ISLANDS.filter((s) => !s.continent)]);
-  check('kontynent ma 1,5-2 km i leży 350-500 m od głównej wyspy', shape.east - shape.west > 1500 && shape.east - shape.west < 2000 && shape.south - shape.north > 1500 && shape.south - shape.north < 2000 && shape.gap > 300 && shape.gap < 500,
+  }, [LAND, ISLANDS.filter((s) => !s.continent), HALF]);
+  check('kontynent ma ok. 2,2 x 3,3 km i leży 250-500 m od małych wysp', shape.east - shape.west > 2000 && shape.east - shape.west < 2500 && shape.south - shape.north > 3000 && shape.south - shape.north < 3600 && shape.area > 4e6 && shape.gap > 250 && shape.gap < 500,
     `${(shape.east - shape.west).toFixed(0)} x ${(shape.south - shape.north).toFixed(0)} m, ${(shape.area / 1e6).toFixed(2)} km², najbliżej małych wysp ${shape.gap.toFixed(0)} m`);
-  check('są wysokie wzgórza, a w głębi lądu nigdzie nie ma wody', shape.top > 35 && shape.low > 0.8 && shape.grass > 0.3, `najwyżej ${shape.top.toFixed(0)} m, najniżej ${shape.low.toFixed(1)} m, trawa ${(shape.grass * 100).toFixed(0)} cm nad falą, największe nachylenie ${(shape.steep * 100).toFixed(0)}%`);
+  check('są wysokie wzgórza, a w głębi lądu nigdzie nie ma wody', shape.top > 120 && shape.low > 0.8 && shape.grass > 0.3, `najwyżej ${shape.top.toFixed(0)} m, najniżej ${shape.low.toFixed(1)} m, trawa ${(shape.grass * 100).toFixed(0)} cm nad falą, największe nachylenie ${(shape.steep * 100).toFixed(0)}%`);
+  check('trzy jeziora różnej wielkości, spokojne i do pływania', shape.lakes.length === 3 && shape.lakes.every((l) => l.area > 3000 && l.deep < -2.5 && l.wave < 0.15) && shape.lakes[0].area > 2 * shape.lakes[2].area, shape.lakes.map((l) => `${l.long.toFixed(0)} m, ${(l.area / 1e4).toFixed(1)} ha, ${(-l.deep).toFixed(1)} m głębokości`).join('; '));
+  check('jest śnieg w górach i pustynia na południu', shape.snow > 3e4 && shape.desert > 4e5, `śnieg ${(shape.snow / 1e4).toFixed(0)} ha, pustynia ${(shape.desert / 1e4).toFixed(0)} ha`);
   check('polany pod budowę są płaskie i puste', shape.flat.every(([high, things]) => high < 2 && things === 0), shape.flat.map(([high]) => `${high.toFixed(1)} m`).join(', '));
   check('plaże są szerokie', shape.beaches.every((wide) => wide >= 9), shape.beaches.map((v) => `${v} m`).join(', '));
   check('między drzewami i kamieniami da się przejść, żadne nie stoi w wodzie', shape.pairs > 0.8 && shape.wet > 0, `najwęziej ${shape.pairs.toFixed(2)} m, gracz ma 0,8 m`);
 
   // ---------- narysowany teren ----------
-  const drawn = await b.evaluate((LAND) => {
-    const { island, player, world, scene } = __game, out = { worst: 0, points: 0, holes: 0, shown: 0, geometries: [] }, meadow = LAND.meadows[1];
+  const drawn = await b.evaluate(([LAND, PEAK, LAKE]) => {
+    const { island, player, world, scene } = __game, out = { worst: 0, points: 0, holes: [], shown: 0, geometries: [] }, meadow = LAND.meadows[1];
     __game.paused = true;
-    for (const [x, z] of [[LAND.x + 410, LAND.z - 260], [LAND.x + meadow.x, LAND.z + meadow.z], [LAND.x + 20, LAND.z - 505]]) {
+    for (const [x, z] of [[LAND.x + PEAK.x, LAND.z + PEAK.z], [LAND.x + meadow.x, LAND.z + meadow.z], [LAND.x + LAND.beaches[0].x, LAND.z + LAND.beaches[0].z], [LAND.x + LAKE[0], LAND.z + LAKE[1]]]) {
       player.placeAt(x, z, 0);
       island.prepare(player.pos);
       const chunks = scene.children.filter((m) => m.isMesh && m.geometry.attributes.normal?.itemSize === 4 && m.geometry.drawRange.count < 1e6);
@@ -106,7 +125,7 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
       // Pionowy promień w wielu miejscach dookoła musi trafić w jakiś kawałek: nie ma dziur.
       for (let i = 0; i < 160; i++) {
         const r = 4 + (i / 160) ** 2 * 1200, px = x + Math.cos(i * 2.4) * r, pz = z + Math.sin(i * 2.4) * r;
-        if (world.shoreDistance(px, pz) < 5) continue;
+        if (world.shoreDistance(px, pz) < 5 || pz < 250) continue; // małe wyspy mają własną siatkę
         const inside = chunks.some((m) => {
           const p = m.geometry.attributes.position, lx = px - m.position.x, lz = pz - m.position.z;
           if (Math.hypot(lx, lz) > m.geometry.boundingSphere.radius) return false;
@@ -116,15 +135,19 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
           }
           return false;
         });
-        if (!inside) out.holes++;
+        if (!inside) out.holes.push([px, pz].map(Math.round));
       }
     }
     return out;
-  }, LAND);
-  check('najbliższy teren jest narysowany dokładnie tam, gdzie liczą go zasady, i nie ma dziur', drawn.worst < 0.001 && drawn.points > 20000 && drawn.holes === 0, `${drawn.points} ścianek, różnica do ${(drawn.worst * 1000).toFixed(3)} mm, dziur ${drawn.holes}`);
+  }, [LAND, PEAK, LAKES[0]]);
+  check('najbliższy teren jest narysowany dokładnie tam, gdzie liczą go zasady, i nie ma dziur', drawn.worst < 0.001 && drawn.points > 20000 && drawn.holes.length === 0, `${drawn.points} ścianek, różnica do ${(drawn.worst * 1000).toFixed(3)} mm, dziur ${drawn.holes.length} ${drawn.holes.join(' ')}`);
 
   // ---------- przejście przez ląd ----------
-  const walks = await Promise.all([[a, [[-700, 300, 780, 300], [20, -480, 110, 600], [-740, -330, 700, -300]]], [b, [[780, 300, -700, 300], [440, 800, -300, -770], [-350, 760, 420, -760]]]].map(([page, ways]) => page.evaluate(([LAND, ways]) => {
+  const walks = await Promise.all([
+    // Z północy na południe, w poprzek przez jezioro i górę, na szczyt i z powrotem, przez pustynię i na oba półwyspy.
+    [a, [[-20, -1270, 420, 1560], [-780, -1000, 830, -1010], [PEAK.x, PEAK.z, 350, -100]]],
+    [b, [[DESERT.x, DESERT.z, PEAK.x, PEAK.z], [-40, 1200, 660, 1330], [-960, 480, -200, -400], [990, -200, 760, 700]]],
+  ].map(([page, ways]) => page.evaluate(([LAND, ways]) => {
     const { player, world } = __game, out = [];
     __game.paused = true;
     for (const [x0, z0, x1, z1] of ways) {
@@ -151,14 +174,55 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
     return out;
   }, [LAND, ways])));
   const all = walks.flat();
-  check('przejście przez kontynent w 6 kierunkach bez utknięcia i wpadania pod teren', all.every((r) => r.left < 8 && r.slow <= 2 && r.feet < 1e-6 && r.under > -1e-6), all.map((r) => `${r.length.toFixed(0)} m w ${(r.time / 60).toFixed(1)} min`).join(', '));
+  check('przejście przez kontynent 7 trasami, także na ośnieżony szczyt i przez pustynię, bez utknięcia i wpadania pod teren', all.every((r) => r.left < 8 && r.slow <= 2 && r.feet < 1e-6 && r.under > -1e-6), all.map((r) => `${r.length.toFixed(0)} m w ${(r.time / 60).toFixed(1)} min`).join(', '));
+
+  // ---------- jeziora ----------
+  const swims = await a.evaluate(([LAND, LAKES]) => {
+    const { player, world } = __game, d = world.shoreDistance;
+    __game.paused = true;
+    return LAKES.map(([lx, lz]) => {
+      const x = LAND.x + lx, z = LAND.z + lz, out = { swam: 0, low: 100, jump: 0, sound: 0 };
+      let west = x, east = x;
+      while (d(west, z) < 6) west -= 0.5;
+      while (d(east, z) < 6) east += 0.5;
+      player.placeAt(west, z, Math.PI / 2);
+      player.fighter.stamina = player.fighter.health = 100;
+      const dry = !player.swimming;
+      player.keys.add('KeyW');
+      let last = player.pos.y;
+      for (let t = 0; t < 240 && player.pos.x < east; t += 1 / 60) {
+        player.view.yaw = Math.atan2(east + 4 - player.pos.x, z - player.pos.z);
+        player.fighter.health = 100;
+        __game.step(1 / 60);
+        if (player.swimming) { out.swam += 1 / 60; out.low = Math.min(out.low, player.fighter.stamina); }
+        out.jump = Math.max(out.jump, Math.abs(player.pos.y - last));
+        last = player.pos.y;
+      }
+      player.keys.clear();
+      return { ...out, dry, out: player.pos.x >= east && !player.swimming };
+    });
+  }, [LAND, LAKES]);
+  check('do każdego jeziora da się wejść, przepłynąć je i wyjść', swims.every((s) => s.dry && s.out && s.swam > 5 && s.low < 95 && s.jump < 0.3), swims.map((s) => `${s.swam.toFixed(0)} s pływania`).join(', '));
+  const drowned = await a.evaluate(([LAND, LAKE]) => {
+    const { player } = __game;
+    player.placeAt(LAND.x + LAKE[0], LAND.z + LAKE[1], 0);
+    steps(1);
+    const swimming = player.swimming;
+    player.fighter.stamina = 0;
+    player.fighter.health = 3;
+    steps(2);
+    const dead = player.fighter.dead;
+    steps(5);
+    return { swimming, dead, home: Math.hypot(player.pos.x, player.pos.z) };
+  }, [LAND, LAKES[0]]);
+  check('w jeziorze można utonąć, a odrodzenie jest na głównej wyspie', drowned.swimming && drowned.dead && drowned.home < 45, JSON.stringify(drowned));
 
   // ---------- pamięć ----------
   const memory = await b.evaluate((LAND) => {
     const { island, renderer, scene, camera } = __game, seen = [];
     for (let i = 0; i < 700; i++) {
       const t = i / 70;
-      island.prepare({ x: LAND.x + Math.cos(t) * 550, y: 0, z: LAND.z + Math.sin(t * 1.3) * 550 });
+      island.prepare({ x: LAND.x + Math.cos(t) * 550, y: 0, z: LAND.z + Math.sin(t * 1.3) * 1100 });
       if (i % 5 === 0) renderer.render(scene, camera);
       if (i % 100 === 99) seen.push(renderer.info.memory.geometries, island.terrain.stats.nodes, island.flora.stats.tiles);
     }
@@ -208,6 +272,22 @@ await runTest(5340, async ({ browser, url, check, watch }) => {
     return out;
   }, LAND);
   check('łódź staje przy plaży, a gracz schodzi na ląd', landing.speed < 0.1 && landing.steered && landing.ashore, `${landing.sailed.toFixed(0)} s na wiosłach, stoi ${landing.shore.toFixed(1)} m od linii wody`);
+  // Fiord: łódź wpływa do końca, zawraca w środku i wypływa, a po drodze nie grzęźnie.
+  const fjord = await a.evaluate(async () => {
+    const { sail } = await import('/src/sailing.js'), { world } = __game, out = { stuck: 0, deepest: -1e9 }, boat = { x: -790, z: 1322, yaw: Math.PI / 2, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 2 };
+    const goals = [[-560, 1325], [-400, 1325], [-240, 1325], [-400, 1325], [-560, 1325], [-790, 1322]];
+    let last = 0;
+    for (let t = 0; t < 900 && goals.length; t += 1 / 60) {
+      const [gx, gz] = goals[0], want = Math.atan2(gx - boat.x, gz - boat.z), turn = Math.atan2(Math.sin(want - boat.yaw), Math.cos(want - boat.yaw));
+      sail(boat, Math.abs(turn) > 0.04 ? Math.sign(turn) : 0, boat.yaw, 1 / 60, { boxes: [], circles: [] });
+      out.deepest = Math.max(out.deepest, boat.x);
+      if (t > 10 && Math.hypot(boat.vx, boat.vz) < 0.2) out.stuck += 1 / 60;
+      if (Math.hypot(gx - boat.x, gz - boat.z) < 14) goals.shift();
+      last = t;
+    }
+    return { ...out, left: goals.length, time: last, shore: -world.shoreDistance(boat.x, boat.z) };
+  });
+  check('łódź wpływa do fiordu, zawraca i wypływa', fjord.left === 0 && fjord.stuck < 1, JSON.stringify(fjord));
   const c = await open('Celina', 5, VIEW.distance);
   await c.waitForFunction(() => __game.remotes.positions().length === 2 && __game.boat.owner);
   await c.waitForTimeout(1500);

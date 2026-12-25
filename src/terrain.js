@@ -31,9 +31,9 @@ export function createTerrain(scene, { gridX, row, point }) {
 
   const roots = [], step = N * 2 ** TOP;
   for (const land of continents) {
-    const j0 = Math.floor((land.z - land.reach) / row / step), j1 = Math.floor((land.z + land.reach) / row / step);
+    const j0 = Math.floor((land.z - land.reachZ) / row / step), j1 = Math.floor((land.z + land.reachZ) / row / step);
     for (let b = j0; b <= j1; b++) {
-      const shift = ((b + 0.5) * step) / 2, i0 = Math.floor(((land.x - land.reach) / WORLD.cell - shift) / step) - 1, i1 = Math.floor(((land.x + land.reach) / WORLD.cell - shift) / step) + 1;
+      const shift = ((b + 0.5) * step) / 2, i0 = Math.floor(((land.x - land.reachX) / WORLD.cell - shift) / step) - 1, i1 = Math.floor(((land.x + land.reachX) / WORLD.cell - shift) / step) + 1;
       for (let a = i0; a <= i1; a++) roots.push(nodeAt(land, TOP, a, b));
     }
   }

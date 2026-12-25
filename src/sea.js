@@ -1,6 +1,6 @@
 // Morze: jedna funkcja wysokości fali dla grafiki, łodzi i wszystkiego, co pływa, wspólny czas graczy i tafla wody.
 import * as THREE from 'three';
-import { shoreDistance } from './coast.js';
+import { inLake, shoreDistance } from './coast.js';
 import { SEA } from './config.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -23,9 +23,12 @@ function openWave(x, z, time) {
 // liczymy raz, gdy ktoś pierwszy raz o niego zapyta. Kwadrat w całości na otwartym morzu to null.
 const CELL = 2.5, TILE = 24, SIDE = TILE + 1, SPAN = TILE * CELL, strengths = new Map();
 function measureTile(tx, tz) {
-  if (shoreDistance((tx + 0.5) * SPAN, (tz + 0.5) * SPAN) < -(SEA.calmWidth + SPAN)) return null;
-  return Float32Array.from({ length: SIDE * SIDE }, (_, n) =>
-    lerp(SEA.calm, 1, smoothstep(-shoreDistance((tx * TILE + (n % SIDE)) * CELL, (tz * TILE + Math.floor(n / SIDE)) * CELL), SEA.calmStart, SEA.calmWidth)));
+  const middleX = (tx + 0.5) * SPAN, middleZ = (tz + 0.5) * SPAN;
+  if (shoreDistance(middleX, middleZ) < -(SEA.calmWidth + SPAN) && !inLake(middleX, middleZ)) return null;
+  return Float32Array.from({ length: SIDE * SIDE }, (_, n) => {
+    const x = (tx * TILE + (n % SIDE)) * CELL, z = (tz * TILE + Math.floor(n / SIDE)) * CELL;
+    return inLake(x, z) ? SEA.calm : lerp(SEA.calm, 1, smoothstep(-shoreDistance(x, z), SEA.calmStart, SEA.calmWidth));
+  });
 }
 let lastKey = NaN, lastTile = null;
 function strengthAt(x, z) {

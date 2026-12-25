@@ -9,13 +9,16 @@ const KINDS = Object.keys(OBSTACLES), SMALL = FLORA.tile, BLOCK = VIEW.treeBlock
 
 // Te same bryły co w makePine(), makeOak() i makeRock(), ale z kilku ścianek.
 function simpleShapes() {
-  const random = rng(5), cone = (w, h, y) => paint(new THREE.ConeGeometry(w, h, 5, 1, true).translate(0, y, 0), '#3f6b3a', random);
+  const random = rng(5), cone = (w, h, y, hex = '#3f6b3a') => paint(new THREE.ConeGeometry(w, h, 5, 1, true).translate(0, y, 0), hex, random);
   const ball = (r, x, y, z, hex, flat = 0.85) => paint(new THREE.IcosahedronGeometry(r, 0).scale(1, flat, 1).translate(x, y, z), hex, random);
   const trunk = (w, h) => paint(new THREE.CylinderGeometry(w * 0.7, w, h, 4, 1, true).translate(0, h / 2, 0), '#5b3a26', random);
   return {
     pine: mergeGeometries([trunk(0.24, 1), cone(1.25, 1.5, 1.5), cone(1, 1.4, 2.35), cone(0.7, 1.3, 3.15)]),
     oak: mergeGeometries([trunk(0.28, 1.7), ball(1.35, 0.05, 2.45, 0, '#6f8f3c'), ball(0.95, 0.1, 3.1, 0.05, '#6f8f3c')]),
     rock: ball(0.7, 0, 0.2, 0, '#7d8794', 0.65),
+    snowPine: mergeGeometries([trunk(0.24, 1), ...[[1.25, 1.5, 1.5], [1, 1.4, 2.35], [0.7, 1.3, 3.15]].map(([w, h, y], i) => cone(w, h, y, i ? '#cfdbe6' : '#7f9a92'))]),
+    deadTree: mergeGeometries([paint(new THREE.CylinderGeometry(0.08, 0.2, 2.6, 4, 1, true).translate(0, 1.3, 0), '#8a7257', random), paint(new THREE.CylinderGeometry(0.03, 0.07, 1.7, 3, 1, true).rotateZ(1).translate(0, 1.8, 0), '#8a7257', random)]),
+    bush: ball(0.48, 0, 0.26, 0, '#9a8d4c', 0.7),
   };
 }
 

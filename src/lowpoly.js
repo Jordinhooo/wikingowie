@@ -145,6 +145,31 @@ export function makeOak(seed) {
   return mergeGeometries(parts);
 }
 
+// Sosna z czapami śniegu na gałęziach, tego samego kształtu co zwykła.
+export function makeSnowPine(seed) {
+  const r = rng(seed);
+  const parts = [paint(rough(new THREE.CylinderGeometry(0.13, 0.24, 1.3, 6).translate(0, 0.65, 0), 0.02, r), '#5b3a26', r)];
+  for (const [w, h, y] of [[1.25, 1.5, 1.5], [1.0, 1.4, 2.35], [0.7, 1.3, 3.15]]) {
+    parts.push(paint(rough(new THREE.ConeGeometry(w, h, 7).translate(0, y, 0), 0.05, r), '#4d6f5c', r));
+    parts.push(paint(rough(new THREE.ConeGeometry(w * 0.74, h * 0.72, 7).translate(0, y + h * 0.2, 0), 0.04, r), '#cfdbe6', r));
+  }
+  return mergeGeometries(parts);
+}
+
+// Uschnięte drzewo: pochylony pień i kilka gołych konarów.
+export function makeDeadTree(seed) {
+  const r = rng(seed), limb = (length, wide, tilt, turn, y) => new THREE.CylinderGeometry(wide * 0.35, wide, length, 5).translate(0, length / 2, 0).rotateZ(tilt).rotateY(turn).translate(0, y, 0);
+  const parts = [limb(2.5, 0.2, 0.08, r() * 6, 0)];
+  for (let i = 0; i < 4; i++) parts.push(limb(0.8 + r() * 0.6, 0.08, 0.7 + r() * 0.5, (i + r() * 0.6) * 1.6, 1.1 + i * 0.33));
+  return mergeGeometries(parts.map((g) => paint(rough(g, 0.02, r), '#8a7257', r)));
+}
+
+// Suchy krzew: kilka spłaszczonych kępek.
+export function makeBush(seed) {
+  const r = rng(seed);
+  return mergeGeometries([[0.42, 0, 0], [0.32, 0.34, 0.12], [0.3, -0.26, -0.22]].map(([q, x, z]) => paint(rough(new THREE.IcosahedronGeometry(q, 0).scale(1, 0.8, 1).translate(x, q * 0.6, z), 0.08, r), '#9a8d4c', r)));
+}
+
 export function makeRock(seed) {
   const r = rng(seed);
   return paint(rough(new THREE.IcosahedronGeometry(0.6, 1).scale(1.2, 0.7, 1).translate(0, 0.2, 0), 0.1, r), '#7d8794', r);

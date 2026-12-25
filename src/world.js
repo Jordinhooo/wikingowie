@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { beyondLimit, depthAt, holdInside, inlandOf, islands, nearestIsland, noise, shoreDistance, shoreRadiusAt } from './coast.js';
 import { CAMERA, CONTINENT, FLORA, GROVES, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PIER, PLAYER, SEA, SMITHY, VILLAGE, VIEW, WORLD } from './config.js';
-import { continentAt, continents, growTile, landHeight } from './continent.js';
+import { continentAt, continents, growTile, landHeight, softGround } from './continent.js';
 import { createFlora } from './flora.js';
-import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
+import { lowPolyMaterial, makeBush, makeDeadTree, makeOak, makePine, makeRock, makeSnowPine, paint, rng } from './lowpoly.js';
 import { makeWater, waveHeight, waveTop } from './sea.js';
 import { createTerrain } from './terrain.js';
 import './haze.js';
@@ -69,7 +69,7 @@ function landGrid(i, j, keep) {
     if (tile === undefined) {
       if (!keep) return landPoint(i, j);
       const x = gridX((a + 0.5) * SIDE, (b + 0.5) * SIDE), z = (b + 0.5) * SIDE * ROW, land = continentAt(x, z);
-      const sea = continents.every((c) => Math.hypot(x - c.x, z - c.z) > c.reach * 1.5) || (land && inlandOf(land, x, z) < -SIDE * WORLD.cell * 2);
+      const sea = continents.every((c) => Math.abs(x - c.x) > c.reachX + SIDE * WORLD.cell * 2 || Math.abs(z - c.z) > c.reachZ + SIDE * WORLD.cell * 2) || (land && inlandOf(land, x, z) < -SIDE * WORLD.cell * 2);
       tile = sea ? null : Float32Array.from({ length: SIDE * SIDE }, (_, n) => landPoint(a * SIDE + (n % SIDE), b * SIDE + Math.floor(n / SIDE)));
       landTiles.set(key, tile);
     }
@@ -223,7 +223,7 @@ export function surfaceAt(x, z, y) {
   if (under?.surface) return under.surface;
   const height = heightAt(x, z);
   if (height < -0.03) return 'water';
-  return height < sandLimit(x, z) || pathEdge(x, z) < 0 ? 'sand' : 'grass';
+  return height < sandLimit(x, z) || pathEdge(x, z) < 0 || softGround(x, z, height) ? 'sand' : 'grass';
 }
 
 // ---------- rośliny kontynentu ----------
@@ -401,6 +401,9 @@ const VISIBLE = {
   pine: (x, y, z) => { const r = Math.hypot(x, z); return (y < 1.3 && r < 0.2) || PINE_CONES.some(([low, height, wide]) => y > low && r < 0.9 * wide * (1 - (y - low) / height)); },
   oak: (x, y, z) => (y < 1.9 && Math.hypot(x, z) < 0.22) || OAK_CROWN.some(([r, cx, cy, cz]) => Math.hypot(x - cx, (y - cy) / 0.85, z - cz) < 0.92 * r),
   rock: (x, y, z) => Math.hypot(x / 1.2, (y - 0.2) / 0.7, z) < 0.58,
+  snowPine: (x, y, z) => VISIBLE.pine(x, y, z),
+  deadTree: (x, y, z) => y < 2.5 && Math.hypot(x, z) < 0.24,
+  bush: (x, y, z) => y < 0.6 && Math.hypot(x, z) < 0.5,
 };
 const NARROW = 0.7; // postacie niezależne: strzała tkwi w ciele, nie obok
 
@@ -486,7 +489,7 @@ function makeTerrain({ island, reach, fromI, fromJ, width, rows }) {
   return mesh;
 }
 
-const makeShape = { pine: makePine, oak: makeOak, rock: makeRock };
+const makeShape = { pine: makePine, oak: makeOak, rock: makeRock, snowPine: makeSnowPine, deadTree: makeDeadTree, bush: makeBush };
 const treeShapes = Object.keys(OBSTACLES).map((kind, k) => Array.from({ length: OBSTACLE_VARIANTS }, (_, variant) => makeShape[kind](WORLD.seed + 100 * (k + 1) + variant)));
 
 function makeObstacleMeshes() {

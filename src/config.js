@@ -42,34 +42,67 @@ export const ISLANDS = [
     groves: { count: 13, pines: 6, radius: 5, apart: 11 },
   },
   // Mini kontynent. Jest za duży, żeby policzyć go z góry, więc teren i rośliny powstają kawałkami (continent.js, terrain.js, flora.js).
-  // hills: szerokie wzniesienia, crags: strome skały na wzgórzach, valleys: doliny (punkty osi, width: połowa szerokości, keep: jaka część wzgórza zostaje).
-  // meadows: duże, prawie płaskie polany na podanej wysokości. forests: gęste lasy, share: część drzew, które są sosnami.
+  // outline: brzeg po kolei, lakes: jeziora na poziomie morza (każde to zamknięta linia brzegu). hills: szerokie wzniesienia (sharp: góra zwężająca się ku szczytowi), valleys: doliny (punkty osi, width: połowa szerokości, keep: jaka część wzgórza zostaje).
+  // beaches: szerokie i łagodne plaże, cliffs: skalisty brzeg. meadows: duże, prawie płaskie polany na podanej wysokości. deserts: pustynie. forests: gęste lasy, share: część drzew, które są sosnami.
   {
-    x: 100, z: 1225, seed: 8803, continent: true,
+    x: 140, z: 2010, seed: 8803, continent: true,
     outline: [
-      [-180, -760], [-70, -650], [20, -530], [110, -600], [190, -750], [300, -840], [430, -810], [520, -700], [500, -570], [600, -480], [760, -490], [880, -390],
-      [860, -250], [700, -170], [640, -50], [720, 80], [860, 170], [900, 320], [800, 460], [650, 490], [560, 610], [600, 750], [500, 860], [340, 840],
-      [240, 710], [110, 650], [-20, 750], [-170, 850], [-340, 810], [-440, 680], [-400, 540], [-520, 440], [-700, 460], [-840, 350], [-860, 190], [-740, 70],
-      [-620, 30], [-600, -80], [-720, -180], [-800, -320], [-720, -470], [-560, -490], [-450, -590], [-400, -750], [-290, -820],
+      [253, -1610], [161, -1615], [98, -1553], [76, -1450], [30, -1347], [-33, -1315], [-102, -1347], [-153, -1427], [-211, -1439], [-284, -1413], [-379, -1444],
+      [-465, -1442], [-508, -1398], [-532, -1300], [-687, -1307], [-756, -1212], [-827, -998], [-850, -833], [-782, -753], [-650, -732], [-507, -753], [-382, -735],
+      [-294, -686], [-364, -633], [-502, -635], [-639, -613], [-764, -625], [-883, -581], [-931, -422], [-931, -311], [-899, -230], [-994, -155], [-1091, 42], [-1119, 276],
+      [-1098, 517], [-1056, 562], [-874, 626], [-807, 613], [-739, 517], [-735, 454], [-626, 228], [-574, 76], [-377, 84], [-275, 50], [-114, -200], [-82, -48], [-3, 54],
+      [46, 125], [10, 194], [-124, 333], [-268, 508], [-488, 584], [-684, 748], [-751, 866], [-763, 1005], [-788, 1052], [-759, 1251], [-700, 1273], [-431, 1182],
+      [-361, 1104], [-167, 952], [-40, 885], [10, 893], [4, 950], [-98, 1138], [-98, 1298], [29, 1553], [146, 1651], [248, 1713], [410, 1658], [628, 1606], [782, 1501],
+      [870, 1371], [947, 1062], [1015, 1030], [1085, 915], [1076, 680], [1094, 515], [1104, 253], [1064, 2], [1076, -265], [995, -466], [953, -476], [849, -284], [836, -78],
+      [798, 121], [710, 408], [670, 432], [572, 245], [481, 27], [492, -16], [556, -66], [671, -305], [662, -422], [572, -551], [784, -586], [838, -615], [865, -660],
+      [888, -959], [818, -1253], [757, -1339], [650, -1422], [493, -1427], [378, -1452], [321, -1541],
+    ],
+    lakes: [
+      [[-193, -913], [-153, -981], [-90, -1021], [-44, -1090], [13, -1078], [18, -1021], [-27, -981], [-50, -913], [-113, -895], [-153, -867]],
+      [[41, -655], [64, -713], [121, -735], [156, -764], [190, -741], [173, -684], [133, -661], [104, -615], [58, -615]],
+      [[-542, -478], [-524, -524], [-484, -541], [-454, -530], [-462, -490], [-490, -455], [-524, -450]],
     ],
     hills: [
-      { x: 410, z: -260, radius: 330, height: 56 }, { x: 250, z: -120, radius: 200, height: 20 }, { x: -520, z: -290, radius: 260, height: 36 }, { x: -260, z: -560, radius: 170, height: 20 },
-      { x: 620, z: 290, radius: 240, height: 30 }, { x: -120, z: 560, radius: 250, height: 34 }, { x: -640, z: 270, radius: 190, height: 18 }, { x: 420, z: 640, radius: 170, height: 22 }, { x: 330, z: -650, radius: 150, height: 16 },
+      { x: 369, z: -1045, radius: 350, height: 98, sharp: 1 }, { x: 424, z: -1141, radius: 170, height: 26, sharp: 1 },
+      { x: 276, z: -970, radius: 170, height: 18, sharp: 1 }, { x: 230, z: -905, radius: 190, height: 20 }, { x: -560, z: -1075, radius: 260, height: 36 },
+      { x: -300, z: -1324, radius: 150, height: 18 }, { x: 356, z: -478, radius: 230, height: 30 }, { x: -707, z: -490, radius: 180, height: 18 },
+      { x: 289, z: -1435, radius: 150, height: 16 }, { x: -924, z: 333, radius: 230, height: 28 }, { x: 253, z: 116, radius: 140, height: 14 },
+      { x: 356, z: 642, radius: 450, height: 118, sharp: 1 }, { x: 247, z: 539, radius: 210, height: 34, sharp: 1 }, { x: 481, z: 733, radius: 220, height: 40, sharp: 1 },
+      { x: 378, z: 802, radius: 160, height: 24, sharp: 1 }, { x: -513, z: 893, radius: 220, height: 26 }, { x: 527, z: 1373, radius: 200, height: 12 },
+      { x: 790, z: 1030, radius: 200, height: 24 }, { x: 973, z: 105, radius: 150, height: 20 }, { x: 950, z: 562, radius: 170, height: 22 },
     ],
-    crags: { size: 95, height: 9 },
     valleys: [
-      { width: 95, keep: 0.12, line: [[20, -520], [60, -300], [130, -60], [40, 160], [110, 400], [110, 640]] },
-      { width: 70, keep: 0.2, line: [[-600, 0], [-380, 60], [-150, 20], [90, 60]] },
-      { width: 60, keep: 0.25, line: [[90, 60], [360, 110], [650, -30]] },
+      { width: 95, keep: 0.12, line: [[-20, -1306], [36, -1095], [81, -833], [13, -524], [104, -238], [230, 25], [196, 219], [-10, 436], [-44, 710], [70, 1053], [207, 1510]] },
+      { width: 70, keep: 0.2, line: [[-10, 436], [-262, 642], [-559, 1076]] }, { width: 60, keep: 0.25, line: [[196, 219], [584, 425], [813, 596], [950, 790]] },
     ],
-    beaches: [{ x: 20, z: -530, radius: 190 }, { x: 640, z: -50, radius: 160 }, { x: 110, z: 650, radius: 170 }, { x: -600, z: -20, radius: 150 }, { x: -430, z: 610, radius: 140 }, { x: 510, z: -620, radius: 110 }],
+    beaches: [
+      { x: -27, z: -1318, radius: 190 }, { x: -96, z: -192, radius: 120 }, { x: 13, z: 893, radius: 150 }, { x: 681, z: 436, radius: 110 }, { x: -736, z: 454, radius: 110 },
+      { x: -296, z: -682, radius: 80 }, { x: 1087, z: 276, radius: 180 }, { x: 493, z: 1648, radius: 160 }, { x: -947, z: -250, radius: 120 },
+      { x: 881, z: -775, radius: 140 }, { x: -153, z: -878, radius: 80 }, { x: 1, z: -1061, radius: 70 }, { x: 53, z: -627, radius: 65 }, { x: 184, z: -753, radius: 50 },
+      { x: -536, z: -461, radius: 50 },
+    ],
+    cliffs: [
+      { x: -650, z: -741, radius: 150 }, { x: -456, z: -638, radius: 120 }, { x: 790, z: -1301, radius: 160 }, { x: 1, z: 1522, radius: 160 },
+      { x: 973, z: -476, radius: 130 }, { x: -1102, z: 276, radius: 190 }, { x: -759, z: 1190, radius: 130 }, { x: 824, z: -10, radius: 150 },
+      { x: 287, z: -1575, radius: 110 },
+    ],
     meadows: [
-      { x: 30, z: -380, radius: 75, height: 3.2 }, { x: 130, z: 20, radius: 95, height: 5 }, { x: -330, z: 60, radius: 80, height: 5.5 }, { x: 470, z: 130, radius: 70, height: 7 },
-      { x: -620, z: 265, radius: 65, height: 15 }, { x: 390, z: -240, radius: 45, height: 52 }, { x: 80, z: 480, radius: 60, height: 4 },
+      { x: -307, z: -1118, radius: 75, height: 4 }, { x: -10, z: -410, radius: 95, height: 5 }, { x: -284, z: -490, radius: 85, height: 5 },
+      { x: 481, z: -684, radius: 70, height: 7 }, { x: -707, z: -438, radius: 55, height: 13 }, { x: -822, z: -55, radius: 65, height: 6 },
+      { x: 70, z: 379, radius: 110, height: 5 }, { x: -353, z: 825, radius: 85, height: 6 }, { x: 173, z: 1065, radius: 90, height: 5.5 },
+      { x: 367, z: 1453, radius: 95, height: 6 }, { x: 881, z: 768, radius: 65, height: 7 },
+    ],
+    deserts: [
+      { x: 356, z: 1453, radius: 380 }, { x: 93, z: 1316, radius: 260 }, { x: 607, z: 1442, radius: 270 }, { x: 298, z: 1133, radius: 200 },
+      { x: 733, z: 1259, radius: 190 }, { x: -56, z: 1145, radius: 140 },
     ],
     forests: [
-      { x: -190, z: -210, radius: 230, share: 0.8 }, { x: 190, z: 280, radius: 190, share: 0.25 }, { x: 640, z: -330, radius: 170, share: 0.9 }, { x: -300, z: 340, radius: 190, share: 0.3 },
-      { x: 300, z: -470, radius: 130, share: 0.6 }, { x: -650, z: -330, radius: 150, share: 0.95 }, { x: 720, z: 300, radius: 160, share: 0.5 }, { x: -200, z: 680, radius: 130, share: 0.7 }, { x: 420, z: 680, radius: 120, share: 0.8 },
+      { x: -262, z: -970, radius: 190, share: 0.8 }, { x: 161, z: -490, radius: 170, share: 0.25 }, { x: 600, z: -1115, radius: 170, share: 0.9 },
+      { x: -444, z: -318, radius: 160, share: 0.3 }, { x: 260, z: -1255, radius: 130, share: 0.6 }, { x: -690, z: -1115, radius: 150, share: 0.95 },
+      { x: 698, z: -810, radius: 170, share: 0.5 }, { x: -822, z: -410, radius: 140, share: 0.7 }, { x: -924, z: 390, radius: 200, share: 0.6 },
+      { x: 538, z: 368, radius: 170, share: 0.85 }, { x: 630, z: 848, radius: 220, share: 0.9 }, { x: 1019, z: 448, radius: 150, share: 0.3 },
+      { x: -513, z: 1019, radius: 190, share: 0.35 }, { x: 104, z: 710, radius: 130, share: 0.2 }, { x: 150, z: 1362, radius: 200, share: 0.75 },
+      { x: 630, z: 1396, radius: 180, share: 0.3 }, { x: 950, z: -238, radius: 120, share: 0.8 }, { x: 36, z: -90, radius: 90, share: 0.6 },
     ],
   },
 ];
@@ -78,12 +111,18 @@ export const ISLANDS = [
 export const CONTINENT = {
   fieldCell: 4, // co tyle metrów liczona jest odległość od brzegu
   fieldMargin: 80, // tyle morza dookoła też należy do tej siatki
-  coastRough: [[60, 26], [21, 9]], // nierówności brzegu: [rozmiar, siła] w metrach
+  coastRough: [[170, 42], [60, 26], [21, 9]], // nierówności brzegu: [rozmiar, siła] w metrach
+  lakeRough: 0.45, // brzeg jezior ma taką część tych nierówności
+  cliff: { height: 6, width: 10, uneven: 0.7 }, // skalisty brzeg: wysokość, na ilu metrach rośnie i jak bardzo się zmienia
+  crags: { size: 95, height: 13, grow: 0.03 }, // skaliste garby na wzgórzach: rozmiar i wysokość w metrach, grow: o taką część wysokości góry są większe
   beachSlope: [5, 15], // jak WORLD.beachSlope: brzeg z trawą blisko wody i szeroka plaża
   plain: 2.2, // wysokość równin ponad plażę
   rolling: 2.6, // drobne pofalowanie równin
   rise: [12, 130], // w takiej odległości od brzegu zaczynają się i osiągają pełną wysokość wzgórza
-  rockSlope: 0.62, // bardziej strome ścianki są skałą
+  rockSlope: [0.42, 0.95], // bardziej strome ścianki są skałą: w skalistej okolicy i poza nią
+  thinForest: [45, 88], // między tymi wysokościami las rzednie i zostają w nim same sosny
+  snow: { from: 76, uneven: 26, steep: 0.85, pines: 14 }, // śnieg od takiej wysokości, granica faluje o tyle metrów, na stromym jest skała, ośnieżone sosny rosną już tyle niżej
+  desert: { uneven: 1.5, dunes: 6, duneSize: 52, plants: 0.03, dryGrass: 0.12 }, // granica, wysokość i rozstaw wydm, szansa na suche drzewo lub krzew, odkąd trawa jest sucha
   highGrass: 26, // wyżej trawa jest jaśniejsza i sucha
   cellTiles: 16, // tyle pól siatki terenu ma bok zapamiętanego kawałka wysokości
 };
@@ -108,6 +147,7 @@ export const VIEW = {
   step: 50,
   fogStart: 0.3, // od tej części odległości rysowania zaczyna się mgła
   landHaze: '#84aabd', // w takim kolorze ląd ginie we mgle i widać go na horyzoncie
+  snowHaze: '#c3d4df', // w takim kolorze giną we mgle ośnieżone szczyty
   hazeDepth: 2600, // tyle metrów za granicą rysowania sylwetka zlewa się z niebem
   mountainHaze: 0.8, // góry w tle nigdy nie giną we mgle całkiem
   chunk: 32, // pól siatki na bok kawałka terenu
@@ -124,7 +164,7 @@ export const VIEW = {
 };
 
 // Niewidzialna ściana: okrąg wokół wszystkich lądów i morza.
-export const WALL = { x: 130, z: 1020, radius: 1250 };
+export const WALL = { x: 120, z: 1830, radius: 2050 };
 
 // Morze. Suma height to największa wysokość fali od doliny do grzbietu na otwartej wodzie.
 export const SEA = {
@@ -142,7 +182,7 @@ export const SEA = {
   fade: 45,
   bright: 0.62, // o tyle grzbiety są jaśniejsze, a doliny ciemniejsze
   foam: 0.3, // tak mocno bieleją najwyższe grzbiety
-  horizon: 4000,
+  horizon: 5600,
   color: '#1d7fa8',
   opacity: 0.8,
   epoch: 1760000000, // od tej chwili (sekundy) liczy się wspólny czas morza
@@ -156,6 +196,10 @@ export const OBSTACLES = {
   oak: { count: 28, radius: 0.8, top: 3.8, shoreGap: 5, sink: 0.12 },
   // stand: na kamieniu można stać. Promień, wysokość na środku i spadek ku krawędzi.
   rock: { count: 20, radius: 0.72, top: 0.75, shoreGap: 1.5, sink: 0.05, stand: { radius: 0.62, height: 0.6, drop: 0.17 } },
+  // Tylko na kontynentach, dlatego bez count.
+  snowPine: { radius: 0.9, top: 3.8, shoreGap: 5, sink: 0.12 },
+  deadTree: { radius: 0.45, top: 3, shoreGap: 5, sink: 0.12 },
+  bush: { radius: 0.5, top: 0.8, shoreGap: 5, sink: 0.08 },
 };
 // Kępy sosen, dokładane po pojedynczych drzewach. gap: przejście między sosnami w kępie, gracz ma 0,8 m.
 export const GROVES = { count: 9, pines: 6, radius: 4.6, apart: 9.5, gap: 1, shoreGap: 7 };
@@ -304,10 +348,10 @@ export const SWIM = {
 export const MOUNTAINS = {
   seed: 91,
   ranges: [
-    { angle: 5, spread: 58, peaks: 9, distance: 1860, height: 280 },
-    { angle: 92, spread: 62, peaks: 9, distance: 1900, height: 310 },
-    { angle: 178, spread: 54, peaks: 8, distance: 1860, height: 270 },
-    { angle: 268, spread: 60, peaks: 11, distance: 1760, height: 200 },
+    { angle: 5, spread: 58, peaks: 9, distance: 2680, height: 390 },
+    { angle: 92, spread: 62, peaks: 9, distance: 2720, height: 420 },
+    { angle: 178, spread: 54, peaks: 8, distance: 2680, height: 380 },
+    { angle: 268, spread: 60, peaks: 11, distance: 2560, height: 240 },
   ],
   snowLine: [0.54, 0.66], // od jakiej części wysokości leży śnieg
   rock: ['#646d80', '#586175', '#70798c'],
@@ -524,7 +568,7 @@ export const MENU_VIEW = {
 
 export const CAMERA = {
   fov: 60,
-  far: 4500,
+  far: 6200,
   distance: 4.4, // na start, potem decyduje kółko myszy
   zoom: [2, 8], // najbliżej i najdalej
   zoomStep: 1.13, // tyle razy dalej albo bliżej na jeden ząbek kółka

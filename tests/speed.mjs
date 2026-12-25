@@ -10,6 +10,7 @@ const root = resolve(flag('root') || new URL('..', import.meta.url).pathname.rep
 const distances = (process.argv[2]?.startsWith('--') ? '' : process.argv[2] ?? '').split(',').filter(Boolean).map(Number);
 const { ISLANDS } = await import(pathToFileURL(`${root}/src/config.js`).href), land = ISLANDS.find((i) => i.continent), other = land ?? ISLANDS[1];
 
+const SHORT = 12000; // ms na jedno miejsce
 const forestRun = land && [-0.8, 0.8].map((k) => [land.x + land.forests[0].x + k * land.forests[0].radius, land.z + land.forests[0].z]);
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 5460, strictPort: false, hmr: false } });
@@ -62,29 +63,44 @@ const memory = () => page.evaluate(() => { globalThis.gc?.(); const { memory, pr
 const show = (name, r) => console.log(`${name.padEnd(34)} ${r.fps.toFixed(0).padStart(4)} FPS | 1% najwolniejszych ${r.slow.toFixed(1)} ms | najdłuższa ${r.worst.toFixed(1)} ms | ponad 25 ms: ${r.over} | ${r.calls} wywołań | ${(r.triangles / 1000).toFixed(0)} tys. trójkątów`);
 
 // Biegnie prosto w stronę celu, a na przeszkodach lekko skręca.
-const run = (from, to, ms) => page.evaluate(async ([from, to, ms]) => {
+// round: kolejne punkty trasy w kółko zamiast biegu tam i z powrotem.
+const run = (from, to, ms, round) => page.evaluate(async ([from, to, ms, round]) => {
   const { player } = __game;
   player.placeAt(from[0], from[1], Math.atan2(to[0] - from[0], to[1] - from[1]));
   await new Promise((d) => setTimeout(d, 3000));
   player.keys.add('KeyW');
-  let goal = to;
+  let goal = to, next = 1;
   const result = await record(ms, () => {
     const { pos, vel } = player;
-    if (Math.hypot(goal[0] - pos.x, goal[1] - pos.z) < 6) goal = goal === to ? from : to;
+    if (Math.hypot(goal[0] - pos.x, goal[1] - pos.z) < 6) goal = round ? round[++next % round.length] : goal === to ? from : to;
     player.view.yaw = Math.atan2(goal[0] - pos.x, goal[1] - pos.z) + (Math.hypot(vel.x, vel.z) < 3 ? 1.2 : 0);
   });
   player.keys.clear();
   return { ...result, at: [player.pos.x, player.pos.z] };
-}, [from, to, ms]);
+}, [from, to, ms, round]);
 
 for (const distance of distances.length ? distances : [null]) {
   if (distance) await page.evaluate((d) => __game.setView(d), distance);
   const label = distance ? `${distance} m: ` : '';
   await page.evaluate(() => { __game.player.placeAt(14, 2, Math.PI / 2 - 0.4); });
   await wait(3000);
-  show(`${label}wioska, stoi`, await page.evaluate(() => record(8000)));
+  show(`${label}wioska, stoi`, await page.evaluate(() => record(6000)));
   const [from, to] = land ? forestRun : [[other.x - 4, other.z + 52], [other.x + 24, other.z - 20]];
-  show(`${label}bieg przez las`, await run(from, to, 25000));
+  show(`${label}bieg przez las`, await run(from, to, SHORT));
+  if (land?.lakes) {
+    // Dookoła największego jeziora, 12 m od wody: kolejne punkty brzegu odsunięte od środka.
+    const line = land.lakes[0], mid = [0, 1].map((q) => line.reduce((sum, p) => sum + p[q], 0) / line.length);
+    const round = line.map(([x, z]) => { const far = Math.hypot(x - mid[0], z - mid[1]), k = 1 + 25 / far; return [land.x + mid[0] + (x - mid[0]) * k, land.z + mid[1] + (z - mid[1]) * k]; });
+    show(`${label}bieg wokół jeziora`, await run(round[0], round[1], SHORT, round));
+  }
+  if (land?.deserts) {
+    const { x, z, radius } = land.deserts[0];
+    show(`${label}bieg przez pustynię`, await run([land.x + x - radius * 0.6, land.z + z], [land.x + x + radius * 0.6, land.z + z], SHORT));
+    const top = land.hills.reduce((a, b) => (b.height > a.height ? b : a));
+    await page.evaluate(([x, z]) => { __game.player.placeAt(x, z, Math.PI); __game.player.view.pitch = 0.1; }, [land.x + top.x, land.z + top.z]);
+    await wait(3000);
+    show(`${label}widok ze szczytu`, await page.evaluate(() => record(6000)));
+  }
   // Rejs wzdłuż brzegu 15 m od linii wody, 7,5 m/s.
   await page.evaluate(async (at) => {
     const { boat, player, world } = __game;
@@ -98,9 +114,9 @@ for (const distance of distances.length ? distances : [null]) {
     player.update(1 / 60);
     player.useBoat();
     for (let i = 0; i < 3; i++) boat.shiftGear(1);
-  }, { x: other.x, z: other.z, radius: other.radius ?? (land ? 900 : 80) });
+  }, { x: other.x, z: other.z, radius: other.radius ?? (land ? Math.max(...land.outline.map((p) => -p[1])) : 80) });
   await wait(2500);
-  show(`${label}rejs wzdłuż brzegu`, await page.evaluate(() => record(25000, () => {
+  show(`${label}rejs wzdłuż brzegu`, await page.evaluate(() => record(12000, () => {
     const { boat: { state }, world } = __game, d = (x, z) => world.shoreDistance(x, z), here = d(state.x, state.z);
     const gx = d(state.x + 1, state.z) - d(state.x - 1, state.z), gz = d(state.x, state.z + 1) - d(state.x, state.z - 1), size = Math.hypot(gx, gz) || 1, back = Math.max(-0.8, Math.min(0.8, (-15 - here) * 0.1));
     let vx = gz / size + (gx / size) * back, vz = -gx / size + (gz / size) * back;
