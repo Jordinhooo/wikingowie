@@ -58,16 +58,20 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 
 ## Mapa
 
-- Dwie wyspy z `ISLANDS`: główna o promieniu 42 m w środku układu i druga o promieniu 30 m, od brzegu do brzegu ok. 100 m. Druga ma tylko drzewa.
-  Lekko nieregularny brzeg, łagodne pagórki (do ok. 3 i 4 m), piasek przy wodzie, trawa wyżej. Każda wyspa ma swój wycinek siatki terenu.
+- Dwie wyspy z `ISLANDS`: główna o promieniu 42 m w środku układu i druga o powierzchni ok. 7100 m², od brzegu do brzegu ok. 100 m. Druga ma tylko drzewa.
+  Piasek przy wodzie, trawa wyżej, pagórki do ok. 3 m, a na drugiej wzniesienia do ok. 7 m. Każda wyspa ma swój wycinek siatki terenu.
+- Druga wyspa: `outline` to punkty brzegu (dwie zatoki, półwysep), `mounds` wzniesienia, `beaches` szerokie i łagodne plaże w zatokach, `clearings` polany,
+  `groves` kępy sosen. Miejsca liczone są od jej środka. `coast.js` liczy z zarysu prawdziwą odległość od brzegu (`inlandOf`), a kierunek w morze daje `seawardOf()`.
+  Główna wyspa ma prostszy wzór z promienia (`shoreRadiusAt`) i on działa tylko dla niej.
 - Drzewa drugiej wyspy mają własne ziarno, więc zmiana jednej wyspy nie przestawia drugiej. Drzewa rysujemy osobno dla każdej wyspy.
-- Fale: `waveHeight(x, z, czas)` to jedyna wysokość wody, także dla łodzi i pływania. Ok. 0,4 m na otwartym morzu, przy brzegu 30% tego (`SEA`).
-  Tafla z trójkątów idzie za graczem skokami o całe pola, a dalej niż `SEA.radius` jest płaska.
+- Fale: `waveHeight(x, z, czas)` to jedyna wysokość wody, także dla łodzi i pływania. Cztery długie fale z różnych kierunków (`SEA`): od doliny do grzbietu
+  do ok. 1,2 m na otwartym morzu (45 m od brzegu), a do 5 m od brzegu i przy pomoście ok. 0,2 m.
+  Tafla z trójkątów idzie za graczem skokami o całe pola, a dalej niż `SEA.radius` jest płaska. Kamera omija prawdziwą falę z tej chwili (`clearDistance`).
 - Czas fal to `seaClock.time`, a nie zwykły czas gry. Każdy rozsyła swój w `{t:'clock', time}` przy dołączeniu i co 2 s, a wszyscy dorównują do największego.
 - Trawa leży co najmniej 0,6 m nad najwyższą falą, fale obmywają tylko piasek. Sprawdza to `tests/sea.mjs`.
 - Teren low poly: `flatShading`, kolory na wierzchołkach z lekkim rozrzutem na każdą ściankę, jak w postaci.
 - Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Średni poziom wody to y=0.
-- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 165 m wokół obu wysp. `holdInside()` cofa na okrąg, tak żeby gracz
+- Granica: niewidzialna ściana `WALL`, okrąg o promieniu 185 m wokół obu wysp. `holdInside()` cofa na okrąg, tak żeby gracz
   ślizgał się wzdłuż ściany. Odrzut też nie może wypchnąć za nią. `beyondLimit()` mówi, o ile metrów miejsce leży za granicą.
 - Dno opada do 4 m ok. 24 m od brzegu.
 - Na głównej wyspie 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
@@ -81,7 +85,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Ścieżki to kolor terenu na drobniej podzielonych trójkątach, kształt ziemi się nie zmienia. Kroki brzmią na nich jak na piasku.
 - Pomost (`PIER`) wchodzi w plażę bez progu. Łódź na początku stoi burtą do jego końca. Cumy widać, dopóki się stamtąd nie ruszy.
 - Płot da się przeskoczyć, a strzały i kamera przechodzą między żerdziami (`solidAt` w kolizji).
-- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 200-330 m od jej środka, bez kolizji i cieni. Wioska, pomost i góry to po jednej siatce.
+- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 220-350 m od jej środka, bez kolizji i cieni. Wioska, pomost i góry to po jednej siatce.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
   Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. Ruchomy pokład łodzi to `solids.decks`. `insideSolid()` mówi, czy punkt w czymś leży.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
@@ -95,7 +99,10 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Układ łodzi: +Z dziób, +X lewa burta. Kształt kadłuba (`halfBeam`, `sheer`, `keel`, `OUTLINE`) jest jeden dla modelu, pokładu i zderzeń.
 - Wiatr `windAt(czas morza)` jest funkcją wspólnego czasu, więc nie trzeba go wysyłać. `sailPower()`: 1 z wiatrem, 0,65 z boku, 0 powyżej 135° od wiatru.
 - Łódź zderza się z lądem (staje, gdzie woda ma `BOAT.draught`, ok. 3,7 m od linii wody), pomostem i ścianą. Uderzenie dziobem ją obraca.
-- Kołysanie każdy liczy u siebie z `waveHeight()`. Nie jest wysyłane.
+- Kołysanie każdy liczy u siebie z `waveHeight()` uśrednionego w 10 punktach pod kadłubem. Nie jest wysyłane. Przechyły rosną z prędkością (`BOAT.sway`),
+  a `tiltBlend` sprawia, że są ciężkie i nie drżą: na morzu do ok. 12°, przy pomoście ok. 1°. Kamera się nie przechyla.
+- Fala bywa wyżej niż pokład, ale nie burta. Wody wewnątrz kadłuba nie widać dzięki pokrywie, która zapisuje samą głębię (`makeWaterLid()`).
+- Kamera i strzały sprawdzają kadłub, żagiel i maszt w przechylonym układzie łodzi (`toHull`), a nie samym `toLocal()`.
 - Pasażer (`aboard` w `player.js`) ma miejsce zapisane względem łodzi i co klatkę płynie i obraca się razem z nią i kamerą. Dlatego `boat.update()` musi być przed `player.update()`.
   Przez burtę przechodzi się tylko skokiem. Pokład zatrzymuje na nim, a w wodzie wypycha poza kadłub (`push()` w `boat.js`).
 - Kamera omija maszt i dzioby, ale nie wchodzi w kadłub ani w żagiel. Strzała wbita w łódź płynie z nią.

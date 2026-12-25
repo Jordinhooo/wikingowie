@@ -55,9 +55,9 @@ await runTest(5330, async ({ browser, url, check, watch }) => {
     let seed = 5;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 70; i++) {
-      const goal = [ISLANDS[0], ISLANDS[1], pier, { x: WALL.x + Math.cos(i) * 170, z: WALL.z + Math.sin(i) * 170 }][i % 4], angle = random() * 6.3;
-      const from = i % 4 === 2 ? 14 : 62, boat = { x: goal.x + Math.cos(angle) * from, z: goal.z + Math.sin(angle) * from, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 3 };
-      if (i % 4 === 3) [boat.x, boat.z] = [WALL.x + Math.cos(i) * 125, WALL.z + Math.sin(i) * 125];
+      const goal = [ISLANDS[0], ISLANDS[1], pier, { x: WALL.x + Math.cos(i) * (WALL.radius + 5), z: WALL.z + Math.sin(i) * (WALL.radius + 5) }][i % 4], angle = random() * 6.3;
+      const from = [62, 95, 14, 62][i % 4], boat = { x: goal.x + Math.cos(angle) * from, z: goal.z + Math.sin(angle) * from, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 3 };
+      if (i % 4 === 3) [boat.x, boat.z] = [WALL.x + Math.cos(i) * (WALL.radius - 40), WALL.z + Math.sin(i) * (WALL.radius - 40)];
       if (world.shoreDistance(boat.x, boat.z) > -10) continue;
       out.runs++;
       boat.yaw = Math.atan2(goal.x - boat.x, goal.z - boat.z);
@@ -159,6 +159,7 @@ await runTest(5330, async ({ browser, url, check, watch }) => {
   check('przez burtę da się wyskoczyć do wody', deck.over, deck.overAt);
 
   const arrow = await a.evaluate(() => {
+    steps(1); // łódź przestawiona wyżej układa się na fali
     const { boat, arrows } = __game, side = boat.toWorld(6, 0), aim = boat.toWorld(0, 0), dx = aim.x - side.x, dz = aim.z - side.z, d = Math.hypot(dx, dz);
     arrows.spawn({ key: 'test', x: side.x, y: boat.heightOf(1.2, 0.6, 0), z: side.z, vx: (dx / d) * 45, vy: 0, vz: (dz / d) * 45 });
     steps(0.3);
@@ -190,7 +191,7 @@ await runTest(5330, async ({ browser, url, check, watch }) => {
     out.weapon = viking.root.getObjectByName('Sword').visible || viking.root.getObjectByName('Shield').visible;
     // Na plażę drugiej wyspy i z powrotem do wody.
     const other = ISLANDS[1];
-    player.placeAt(other.x - 45, other.z, Math.PI / 2);
+    player.placeAt(other.x - 36, other.z + 4, Math.PI / 2);
     fighter.stamina = 100;
     steps(0.1);
     let steepest = 0, last = player.pos.y;
@@ -215,6 +216,36 @@ await runTest(5330, async ({ browser, url, check, watch }) => {
   check('pływanie zużywa staminę, a w wodzie nie ma ataku, bloku, skoku ani broni', Math.abs(water.used - 5 * SWIM.staminaMoving) < 1.5 && water.calm && !water.weapon, `${water.used.toFixed(0)} staminy w 5 s`);
   check('z wody wychodzi się na plażę i wraca do wody', water.beach && water.back && water.steepest < 0.12, `największy próg ${(water.steepest * 100).toFixed(0)} cm`);
   check('bez staminy powoli ubywa życia, a utopiony wraca na brzeg', Math.abs(water.time - 0.25 - 20 / SWIM.drown) < 0.4 && water.dead && water.screen === 'Toniesz' && water.alive, `20 życia w ${water.time.toFixed(1)} s`);
+
+  // Do obu plaż drugiej wyspy da się przybić, zejść na ląd i wrócić na pokład.
+  const landing = await a.evaluate(async ({ ISLANDS }) => {
+    const { sail } = await import('/src/sailing.js'), { player, boat, world } = __game, home = { ...boat.state }, out = [], [, far] = ISLANDS;
+    for (const [i, b] of far.beaches.entries()) {
+      const side = i ? 1 : -1, x = far.x + b.x, z = far.z + b.z; // pierwsza plaża od zachodu, druga od wschodu
+      Object.assign(boat.state, { x: x + side * 45, z, yaw: (-side * Math.PI) / 2, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 1 });
+      for (let t = 0; t < 40; t += 1 / 60) sail(boat.state, 0, 0, 1 / 60, { boxes: [], circles: [] });
+      boat.state.gear = 0;
+      const shore = -world.shoreDistance(boat.state.x, boat.state.z);
+      steps(1);
+      board(0.6, 0.9); // skok przez burtę, potem prosto na brzeg
+      player.view.yaw = boat.state.yaw + 0.9;
+      player.fighter.stamina = 100;
+      player.keys.add('KeyW');
+      let dry = 0;
+      steps(9, (t) => { if (player.aboard && player.grounded) player.jump(); if (!player.aboard) player.view.yaw = boat.state.yaw; if (!player.aboard && !player.swimming && world.shoreDistance(player.pos.x, player.pos.z) > 1.5) dry = Math.max(dry, player.pos.y); });
+      player.keys.clear();
+      out.push({ shore, dry, still: Math.hypot(boat.state.vx, boat.state.vz) });
+      const near = boat.toWorld(1.9, 0);
+      player.placeAt(near.x, near.z, 0);
+      steps(0.2);
+      if (player.boatAction() === 'climb') { player.useBoat(); steps(1); }
+      out.at(-1).back = player.aboard;
+    }
+    Object.assign(boat.state, home, { vx: 0, vz: 0, turn: 0, gear: 0 });
+    player.fighter.health = player.fighter.stamina = 100;
+    return out;
+  }, { ISLANDS });
+  check('na dwie plaże drugiej wyspy da się przypłynąć, zejść i wrócić na łódź', landing.length >= 2 && landing.every((l) => l.shore < 11 && l.dry > 0.2 && l.still < 0.3 && l.back), JSON.stringify(landing.map((l) => ({ ...l, shore: +l.shore.toFixed(1), dry: +l.dry.toFixed(2), still: +l.still.toFixed(2) }))));
 
   const climb = await a.evaluate(() => {
     const { player, boat } = __game, out = { ways: 0, bad: 0, from: 0 };

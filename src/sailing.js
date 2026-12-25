@@ -1,6 +1,6 @@
 // Zasady żeglowania: kształt kadłuba, wiatr, biegi, bezwładność, zderzenia i sprawdzanie stanu łodzi z sieci.
 // Bez grafiki, dzięki czemu testy liczą te zasady wprost. Układ łodzi: +Z dziób, +X lewa burta, linia wody na y = 0.
-import { inlandOf, islands } from './coast.js';
+import { inlandOf, islands, seawardOf } from './coast.js';
 import { BOAT, WALL, WIND, WORLD } from './config.js';
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -67,8 +67,10 @@ const SHOAL = (BOAT.draught / WORLD.shallow.depth) * WORLD.shallow.width;
 // Jak głęboko koło (x, z, r) siedzi w przeszkodzie i w którą stronę je wypchnąć.
 function* contacts(x, z, r, { boxes, circles }) {
   for (const island of islands) {
-    const depth = inlandOf(island, x, z) + SHOAL + r, away = Math.hypot(x - island.x, z - island.z);
-    if (depth > 0) yield [depth, (x - island.x) / away, (z - island.z) / away];
+    const depth = inlandOf(island, x, z) + SHOAL + r;
+    if (depth <= 0) continue;
+    const away = seawardOf(island, x, z);
+    yield [depth, away.x, away.z];
   }
   const out = Math.hypot(x - WALL.x, z - WALL.z);
   if (out + r > WALL.radius) yield [out + r - WALL.radius, (WALL.x - x) / out, (WALL.z - z) / out];

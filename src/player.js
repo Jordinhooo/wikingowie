@@ -456,10 +456,10 @@ export function createPlayer(viking, camera, canvas, events, boat, seaTime) {
     right.set(-Math.cos(view.yaw), 0, Math.sin(view.yaw));
     pivot.copy(head);
     while (pivot.y > pos.y + 0.8 && insideSolid(pivot.x, pivot.y, pivot.z, 0.15)) pivot.y -= 0.05; // głowa pod belką albo dachem
-    cameraSide = comeBack(cameraSide, clearDistance(pivot, right, CAMERA.side));
+    cameraSide = comeBack(cameraSide, clearDistance(pivot, right, CAMERA.side, seaTime()));
     target.copy(pivot).addScaledVector(right, cameraSide);
     back.set(-Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), -Math.cos(view.yaw) * Math.cos(view.pitch));
-    const free = Math.max(CAMERA.minDistance, clearDistance(target, back, cameraReach));
+    const free = Math.max(CAMERA.minDistance, clearDistance(target, back, cameraReach, seaTime()));
     cameraDistance = comeBack(cameraDistance + Math.max(0, cameraReach - lastReach), free); // oddalanie kółkiem nie czeka na powrót zza drzewa
     camera.position.copy(target).addScaledVector(back, cameraDistance);
     camera.lookAt(target.copy(camera.position).sub(back)); // zawsze dokładnie tam, gdzie wskazuje mysz

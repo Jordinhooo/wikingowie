@@ -2,7 +2,7 @@
 // Kształt mapy zależy tylko od WORLD.seed, więc każdy gracz widzi i omija to samo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { beyondLimit, depthAt, holdInside, islands, nearestIsland, noise, shoreDistance, shoreRadiusAt } from './coast.js';
+import { beyondLimit, depthAt, holdInside, inlandOf, islands, nearestIsland, noise, shoreDistance, shoreRadiusAt } from './coast.js';
 import { CAMERA, GROVES, LIGHT, OBSTACLES, OBSTACLE_SCALE, OBSTACLE_VARIANTS, PIER, PLAYER, SEA, SMITHY, VILLAGE, WALL, WORLD } from './config.js';
 import { lowPolyMaterial, makeOak, makePine, makeRock, paint, rng } from './lowpoly.js';
 import { makeWater, waveHeight, waveTop } from './sea.js';
@@ -16,10 +16,12 @@ export { beyondLimit, islands, shoreDistance, waveHeight, waveTop };
 function shapeHeight(x, z) {
   const { island, inland } = nearestIsland(x, z);
   if (inland < 0) return -depthAt(-inland);
-  const beach = WORLD.beachHeight * (1 - Math.exp(-inland / WORLD.beachSlope));
+  const nearTo = (spot, from, to) => 1 - smoothstep(Math.hypot(x - island.x - spot.x, z - island.z - spot.z), from, to);
+  const gentle = Math.max(0, ...(island.beaches ?? []).map((spot) => nearTo(spot, spot.radius * 0.5, spot.radius)));
+  const beach = WORLD.beachHeight * (1 - Math.exp(-inland / lerp(WORLD.beachSlope, WORLD.gentleSlope, gentle)));
   const bumps = smoothstep(0.7 * noise(x / 13, z / 13) + 0.3 * noise(x / 6 + 20, z / 6 + 20), 0.25, 0.75);
-  const wild = beach + island.hills * bumps * smoothstep(inland, 4, 14);
-  if (island !== home) return wild;
+  const wild = beach + island.hills * bumps * smoothstep(inland, 4, 14) * (1 - gentle);
+  if (island !== home) return wild + smoothstep(inland, 5, 20) * island.mounds.reduce((sum, m) => sum + m.height * nearTo(m, 0, m.radius), 0);
   const outsideClearing = smoothstep(Math.hypot(x, z), WORLD.clearingRadius - 3, WORLD.clearingRadius + 4);
   const outsideSmithy = smoothstep(Math.hypot(x - SMITHY.x, z - SMITHY.z), SMITHY.flatRadius, SMITHY.blendRadius);
   const outsideVillage = smoothstep(Math.hypot(x - VILLAGE.x, z - VILLAGE.z), VILLAGE.flatRadius, VILLAGE.blendRadius);
@@ -102,6 +104,9 @@ function reserved(x, z, radius) {
     || pathEdge(x, z) < VILLAGE.pathGap + radius || distanceTo(pierPiece, x, z) < PIER.width / 2 + WORLD.minGap + radius;
 }
 
+// Do tej wysokości leży piasek.
+const sandLimit = (x, z) => WORLD.sandHeight[0] + WORLD.sandHeight[1] * noise(x / 5 + 40, z / 5 + 40);
+
 // ---------- drzewa i kamienie ----------
 
 // { kind, variant, x, z, scale, turn, radius, top, island }
@@ -149,21 +154,29 @@ function placeObstacles() {
     }
   }
 
-  // Pozostałe wyspy: same drzewa, z własnego ziarna, więc nie zmieniają głównej.
+  // Pozostałe wyspy: same drzewa, najpierw kępy sosen, potem pojedyncze. Mają własne ziarno, więc nie zmieniają głównej.
   for (const island of islands) {
     if (!island.trees) continue;
-    const next = rng(island.seed + 1);
-    for (const [kind, count] of Object.entries(island.trees)) {
-      let left = count;
-      for (let tries = 0; left > 0 && tries < 20000; tries++) {
-        const angle = next() * Math.PI * 2, distance = Math.sqrt(next()) * island.radius, scale = lerp(...OBSTACLE_SCALE, next());
-        const variant = Math.floor(next() * OBSTACLE_VARIANTS), turn = next() * Math.PI * 2, { radius, shoreGap } = OBSTACLES[kind];
-        const x = island.x + Math.cos(angle) * distance, z = island.z + Math.sin(angle) * distance;
-        if (distance > shoreRadiusAt(island, angle) - shoreGap || crowded(x, z, radius * scale, WORLD.minGap)) continue;
-        add(kind, variant, x, z, scale, turn);
-        left--;
-      }
+    const next = rng(island.seed + 1), { groves: { count, pines, radius: wide, apart }, clearings } = island, middles = [];
+    // Próbuje postawić drzewo w kole (cx, cz, reach). Zwraca, czy się udało.
+    const plant = (kind, cx, cz, reach, gap) => {
+      const angle = next() * Math.PI * 2, distance = Math.sqrt(next()) * reach, scale = lerp(...OBSTACLE_SCALE, next());
+      const variant = Math.floor(next() * OBSTACLE_VARIANTS), turn = next() * Math.PI * 2, { shoreGap } = OBSTACLES[kind], radius = OBSTACLES[kind].radius * scale;
+      const x = cx + Math.cos(angle) * distance, z = cz + Math.sin(angle) * distance;
+      if (inlandOf(island, x, z) < shoreGap || heightAt(x, z) < sandLimit(x, z) || crowded(x, z, radius, gap)) return false;
+      if (clearings.some((c) => Math.hypot(island.x + c.x - x, island.z + c.z - z) < c.radius + radius)) return false;
+      add(kind, variant, x, z, scale, turn);
+      return true;
+    };
+    for (let tries = 0; middles.length < count && tries < 4000; tries++) {
+      const angle = next() * Math.PI * 2, distance = Math.sqrt(next()) * island.radius, x = island.x + Math.cos(angle) * distance, z = island.z + Math.sin(angle) * distance;
+      if (inlandOf(island, x, z) < GROVES.shoreGap || middles.some((m) => Math.hypot(m.x - x, m.z - z) < apart)
+        || clearings.some((c) => Math.hypot(island.x + c.x - x, island.z + c.z - z) < c.radius + wide * 0.7)) continue;
+      middles.push({ x, z });
+      for (let left = pines, i = 0; left > 0 && i < 300; i++) if (plant('pine', x, z, wide, GROVES.gap)) left--;
     }
+    for (const [kind, amount] of Object.entries(island.trees))
+      for (let left = amount, i = 0; left > 0 && i < 20000; i++) if (plant(kind, island.x, island.z, island.radius, WORLD.minGap)) left--;
   }
   return placed;
 }
@@ -173,8 +186,6 @@ export function shorePoint(angle, inland) {
   const r = shoreRadiusAt(home, angle) - inland;
   return { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
 }
-
-const sandLimit = (x, z) => WORLD.sandHeight[0] + WORLD.sandHeight[1] * noise(x / 5 + 40, z / 5 + 40);
 
 // Po czym się chodzi: 'water', 'sand' (także ubita ścieżka) albo 'grass', zgodnie z kolorem terenu.
 // Z wysokością stóp `y` także 'wood', gdy ktoś stoi na pomoście albo skrzyni.
@@ -348,12 +359,12 @@ export function arrowBlocked(x, y, z) {
   return solids.covers.some((cover) => cover(x, y, z, -0.05)) || solids.decks.some((deck) => deck.stopsArrow(x, y, z));
 }
 
-// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie, także w ziemię i wodę.
-export function clearDistance(from, dir, max) {
+// Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie, także w ziemię i w falę z chwili `seaTime`.
+export function clearDistance(from, dir, max, seaTime) {
   const step = 0.1, margin = 0.15;
   const blocked = (d) => {
     const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
-    return y < Math.max(waveTop(x, z), heightAt(x, z)) + CAMERA.groundClearance || insideSolid(x, y, z, margin);
+    return y < Math.max(waveHeight(x, z, seaTime), heightAt(x, z)) + CAMERA.groundClearance || insideSolid(x, y, z, margin);
   };
   for (let d = step; d < max + step; d += step) {
     const far = Math.min(d, max);
@@ -383,7 +394,7 @@ function makeTerrain({ island, reach, fromI, fromJ, width, rows }) {
   const byColor = new Map(), between = (a, b) => a.map((v, k) => (v + b[k]) / 2);
   const addFace = (a, b, c, splits = 2) => {
     const points = [a, b, c], [x, y, z] = [0, 1, 2].map((k) => (points[0][k] + points[1][k] + points[2][k]) / 3);
-    if (Math.hypot(x - island.x, z - island.z) > reach) return;
+    if (Math.hypot(x - island.x, z - island.z) > reach || (island.outline && y <= 0.01 - WORLD.seaDepth)) return; // równe dno rysuje makeSeabed()
     if (splits > 0 && y > 0 && Math.abs(pathEdge(x, z)) < (splits === 2 ? 1.4 : 0.8)) { // drobniejsze trójkąty na brzegu ścieżki, kształt terenu bez zmian
       const ab = between(a, b), bc = between(b, c), ca = between(c, a);
       for (const small of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) addFace(...small, splits - 1);

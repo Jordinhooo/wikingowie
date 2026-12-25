@@ -11,6 +11,7 @@ export const WORLD = {
   smoothRadius: 0.45, // z takiego koła uśrednia się wysokość, na której rysujemy postać
   beachHeight: 1.05, // trawa leży wyżej, niż sięgają fale
   beachSlope: 3.8, // im mniej, tym bardziej stroma plaża
+  gentleSlope: 8, // to samo na łagodnych plażach drugiej wyspy
   sandHeight: [0.68, 0.2], // do tej wysokości leży piasek, druga liczba to nierówność granicy z trawą
   clearingRadius: 10, // polana bez drzew
   clearingHeight: 1.25,
@@ -21,30 +22,46 @@ export const WORLD = {
   minGap: 1.4, // wolne przejście między przeszkodami
 };
 
-// Wyspy. Główna leży w środku układu. Druga ma tylko drzewa, od brzegu do brzegu jest ok. 100 m.
-// hills: wysokość pagórków ponad plażę. trees: ile drzew każdego rodzaju, main bierze je z OBSTACLES i GROVES.
-const SECOND_ANGLE = 8 * DEGREES;
+// Wyspy. Główna leży w środku układu i jest prawie okrągła (radius). Druga ma tylko drzewa, od brzegu do brzegu jest ok. 100 m.
+// hills: wysokość pagórków ponad plażę. trees: ile pojedynczych drzew każdego rodzaju, główna bierze je z OBSTACLES i GROVES.
+// Wszystkie miejsca na drugiej wyspie liczone są od jej środka: x w stronę od głównej wyspy, z na południe.
+// outline: punkty linii brzegu po kolei, wygładzone krzywą. mounds: wzniesienia. beaches: tu plaża jest szeroka i łagodna. clearings: polany bez drzew.
 export const ISLANDS = [
   { x: 0, z: 0, radius: 42, hills: 1.8 },
-  { x: 172 * Math.cos(SECOND_ANGLE), z: 172 * Math.sin(SECOND_ANGLE), radius: 30, hills: 3, seed: 4127, trees: { pine: 44, oak: 20 } },
+  {
+    x: 181.3, z: 25, hills: 2, seed: 4127,
+    outline: [
+      [-8, -33], [-5, -48], [1, -64], [10, -70], [17, -63], [15, -48], [20, -36], [33, -30], [42, -15], [43, 1],
+      [34, 12], [21, 17], [23, 28], [36, 34], [41, 48], [31, 60], [12, 66], [-11, 61], [-28, 53], [-38, 39],
+      [-37, 24], [-25, 14], [-15, 4], [-18, -7], [-31, -13], [-40, -21], [-35, -34], [-21, -38],
+    ],
+    mounds: [{ x: -2, z: 36, radius: 27, height: 5.5 }, { x: 14, z: -10, radius: 23, height: 4 }, { x: -25, z: -25, radius: 13, height: 1.5 }],
+    beaches: [{ x: -15, z: 4, radius: 17 }, { x: 21, z: 17, radius: 15 }],
+    clearings: [{ x: 4, z: 9, radius: 9 }, { x: -8, z: 47, radius: 7 }, { x: 25, z: -14, radius: 7 }, { x: 25, z: 44, radius: 6 }],
+    trees: { pine: 42, oak: 40 },
+    groves: { count: 13, pines: 6, radius: 5, apart: 11 },
+  },
 ];
 
 // Niewidzialna ściana: okrąg wokół obu wysp i morza.
-export const WALL = { x: 80 * Math.cos(SECOND_ANGLE), z: 80 * Math.sin(SECOND_ANGLE), radius: 165 };
+export const WALL = { x: 89, z: 12.5, radius: 185 };
 
 // Morze. Suma height to największa wysokość fali od doliny do grzbietu na otwartej wodzie.
 export const SEA = {
   waves: [
-    { angle: 20 * DEGREES, length: 13, height: 0.24, speed: 2.4 },
-    { angle: 82 * DEGREES, length: 8.5, height: 0.13, speed: 1.9 },
-    { angle: -40 * DEGREES, length: 6, height: 0.08, speed: 1.5 },
+    { angle: 24 * DEGREES, length: 31, height: 0.54, speed: 4.4 },
+    { angle: 78 * DEGREES, length: 21, height: 0.37, speed: 3.6 },
+    { angle: -34 * DEGREES, length: 14.5, height: 0.23, speed: 2.9 },
+    { angle: 141 * DEGREES, length: 9.5, height: 0.12, speed: 2.2 },
   ],
-  calm: 0.3, // przy brzegu zostaje taka część wysokości
-  calmWidth: 30, // tyle metrów od brzegu fale są już pełne
-  cell: 1.9, // bok trójkąta tafli
-  radius: 85, // do tej odległości od gracza woda faluje, dalej jest płaska
-  fade: 35,
-  bright: 0.5, // o tyle grzbiety są jaśniejsze, a doliny ciemniejsze
+  calm: 0.15, // przy brzegu zostaje taka część wysokości
+  calmStart: 5, // dopiero tyle metrów od brzegu fale zaczynają rosnąć, więc przy pomoście jest spokojnie
+  calmWidth: 45, // tyle metrów od brzegu fale są już pełne
+  cell: 2.1, // bok trójkąta tafli
+  radius: 125, // do tej odległości od gracza woda faluje, dalej jest płaska
+  fade: 45,
+  bright: 0.62, // o tyle grzbiety są jaśniejsze, a doliny ciemniejsze
+  foam: 0.3, // tak mocno bieleją najwyższe grzbiety
   horizon: 1300,
   color: '#1d7fa8',
   opacity: 0.8,
@@ -140,7 +157,12 @@ export const BOAT = {
   oars: [-1.1, 0.2, 1.1],
   strokes: 0.5, // ruchów wiosłami na sekundę
   moorings: [[2.6, 0.95, 4.5], [-2.4, 0.95, 4.7]], // gdzie cumy dochodzą do burty, liczone od środka pomostu
-  sway: 1.5, // przechyły mocniejsze niż z samych fal
+  // Kołysanie. Wysokość i przechyły biorą się z fali uśrednionej pod całym kadłubem.
+  // sway: ile razy przechyły są mocniejsze niż sama fala, gdy łódź stoi i gdy płynie pełną prędkością.
+  sway: [1.4, 2.1],
+  swaySpeed: 7, // od tej prędkości buja najmocniej
+  tiltBlend: 4, // ciężki kadłub przechyla się za falą z lekkim opóźnieniem (1/s), dzięki temu szybki rejs pod fale nie trzęsie
+  swayBlend: 0.8, // jak szybko kołysanie dorównuje do prędkości (1/s)
 
   // Biegi: wstecz, stop, wiosła, pół żagla, pełny żagiel. speed: najwyższa prędkość, sail: ile żagla jest rozwinięte.
   gears: [
@@ -202,10 +224,10 @@ export const SWIM = {
 export const MOUNTAINS = {
   seed: 91,
   ranges: [
-    { angle: 5, spread: 62, peaks: 5, distance: 255, height: 78 },
-    { angle: 95, spread: 40, peaks: 3, distance: 260, height: 66 },
-    { angle: 178, spread: 50, peaks: 4, distance: 250, height: 66 },
-    { angle: 272, spread: 66, peaks: 5, distance: 255, height: 80 },
+    { angle: 5, spread: 62, peaks: 5, distance: 277, height: 78 },
+    { angle: 95, spread: 40, peaks: 3, distance: 282, height: 66 },
+    { angle: 178, spread: 50, peaks: 4, distance: 272, height: 66 },
+    { angle: 272, spread: 66, peaks: 5, distance: 277, height: 80 },
   ],
   snowLine: [0.54, 0.66], // od jakiej części wysokości leży śnieg
   rock: ['#646d80', '#586175', '#70798c'],

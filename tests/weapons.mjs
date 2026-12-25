@@ -59,7 +59,8 @@ await runTest(5260, async ({ browser, url, check, watch }) => {
     await page.waitForTimeout(150);
   };
   // Co widać w dłoniach postaci innego gracza.
-  const seen = (page) => page.evaluate(() => {
+  const seen = (page) => page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done)); // karta w tle potrafi na chwilę przestać rysować
     const { remotes, scene, viking, smith } = __game, other = scene.children.find((o) => o.getObjectByName?.('handR') && o !== viking.root && o !== smith.root);
     const visible = (name) => other.getObjectByName(name).visible;
     return { weapon: remotes.weaponOf(remotes.positions()[0].id), sword: visible('Sword'), shield: visible('Shield'), model: other.getObjectByName('handR').children.filter((o) => o.isMesh && o.name !== 'Sword').length };

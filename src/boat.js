@@ -64,6 +64,20 @@ function hullParts() {
   return parts;
 }
 
+// Niewidoczna pokrywa na wysokości burt. Zapisuje tylko głębię, po łodzi i postaciach, a przed wodą, więc fala wyższa niż pokład nie rysuje się wewnątrz kadłuba.
+function makeWaterLid() {
+  const points = [], index = [];
+  for (let i = 0; i <= STATIONS; i++) {
+    const s = (i / STATIONS) * 2 - 1, y = sheer(s) - 0.03;
+    points.push(-halfBeam(s), y, s * HALF, halfBeam(s), y, s * HALF);
+    if (i < STATIONS) index.push(2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+  }
+  const geometry = new THREE.BufferGeometry().setIndex(index).setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ colorWrite: false }));
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 // Ster na prawej burcie. Środek układu to jego oś, rumpel sięga do sternika.
 const [PIVOT_X, PIVOT_Y, PIVOT_Z] = BOAT.rudder, TILLER = BOAT.tiller;
 const rudderParts = () => [
@@ -108,6 +122,10 @@ function makeSail(random) {
 
 // ---------- łódź ----------
 
+// Punkty pod kadłubem, z których bierze się kołysanie: [x, z] i sumy kwadratów odległości od środka.
+const FLOATS = [-4, -2, 0, 2, 4].flatMap((z) => [[-0.9, z], [0.9, z]]);
+const FLOATS_WIDE = FLOATS.reduce((sum, [x]) => sum + x * x, 0), FLOATS_LONG = FLOATS.reduce((sum, [, z]) => sum + z * z, 0);
+
 // dock: { x, z, yaw } miejsce przy pomoście, solids: pomost, w który łódź może uderzyć, moorings: cumy
 export function createBoat(scene, { x, z, yaw, solids, moorings }) {
   const random = rng(BOAT.seed), root = new THREE.Group(), hull = build(hullParts(), random), rudder = build(rudderParts(), random), canvas = makeSail(random);
@@ -116,12 +134,12 @@ export function createBoat(scene, { x, z, yaw, solids, moorings }) {
   rudder.position.set(PIVOT_X, PIVOT_Y, PIVOT_Z);
   oars.castShadow = true;
   oars.frustumCulled = false;
-  root.add(hull, rudder, canvas.group, oars);
+  root.add(hull, rudder, canvas.group, oars, makeWaterLid());
   scene.add(root);
 
-  // Stan, który widać na ekranie. rise, pitch, roll: kołysanie na falach, liczy je każdy u siebie.
+  // Stan, który widać na ekranie. tiltX, tiltZ i state.y: kołysanie na falach, liczy je każdy u siebie. pace: prędkość 0-1, od której zależy jego siła.
   const state = { x, z, yaw, vx: 0, vz: 0, turn: 0, rudder: 0, gear: 0 };
-  let rise = 0, tiltX = 0, tiltZ = 0, sin = Math.sin(yaw), cos = Math.cos(yaw), time = 0;
+  let tiltX = 0, tiltZ = 0, pace = 0, sin = Math.sin(yaw), cos = Math.cos(yaw), time = 0;
   let open = 0, belly = 0, brace = 0, rowing = 0, stroke = 0;
 
   // ---------- pokład ----------
@@ -204,17 +222,17 @@ export function createBoat(scene, { x, z, yaw, solids, moorings }) {
     const s = z / HALF, over = Math.abs(x) - halfBeam(s);
     return y > keel(s) && over < 0.07 + margin && (y < DECK + margin || (over > -0.07 - margin && y < sheer(s) + margin));
   }
-  // Wysokość liczona od linii wody łodzi.
-  const above = (local, y) => y - heightOf(local.x, 0, local.z);
+  // Punkt świata w układzie przechylonej łodzi. Czubek masztu wychyla się o ponad metr, więc samo toLocal() tu nie wystarcza.
+  const toHull = new THREE.Matrix4(), probe = new THREE.Vector3();
   const deck = {
     surface: 'wood', supportAt, push,
     // Kamera nie wchodzi w kadłub ani w żagiel, ale maszt i cienkie dzioby omija, bo ciągle by przez nie skakała.
     blocksCamera(x, y, z, margin) {
-      const local = toLocal(x, z), up = above(local, y);
-      return Math.abs(local.x) < 4 && Math.abs(local.z) < 6 && (inHull(local.x, up, local.z, margin) || inSail(local.x, up, local.z, margin));
+      const local = probe.set(x, y, z).applyMatrix4(toHull);
+      return Math.abs(local.x) < 4 && Math.abs(local.z) < 6 && (inHull(local.x, local.y, local.z, margin) || inSail(local.x, local.y, local.z, margin));
     },
     stopsArrow(x, y, z) {
-      const local = toLocal(x, z), up = above(local, y), far = Math.abs(local.z);
+      const local = probe.set(x, y, z).applyMatrix4(toHull), up = local.y, far = Math.abs(local.z);
       if (Math.abs(local.x) > 4 || far > 6) return false;
       return inHull(local.x, up, local.z, 0) || inSail(local.x, up, local.z, 0) || (Math.hypot(local.x, local.z) < BOAT.mastRadius && up < DECK + BOAT.mast && up > 0)
         || (Math.abs(local.x) < 0.12 && far > 4.5 && far < 5.4 && up > -0.1 && up < 3);
@@ -280,11 +298,18 @@ export function createBoat(scene, { x, z, yaw, solids, moorings }) {
   const oarMatrix = new THREE.Matrix4(), oarTurn = new THREE.Quaternion(), oarSize = new THREE.Vector3(), oarAt = new THREE.Vector3(), euler = new THREE.Euler(0, 0, 0, 'YXZ');
   function show(dt, seaTime) {
     [sin, cos] = [Math.sin(state.yaw), Math.cos(state.yaw)];
-    const wave = (x, z) => { const at = toWorld(x, z); return waveHeight(at.x, at.z, seaTime); };
-    const bow = wave(0, 3.5), stern = wave(0, -3.5), left = wave(1.1, 0), right = wave(-1.1, 0);
-    rise = (bow + stern + left + right) / 4;
-    tiltX = Math.atan2(stern - bow, 7) * BOAT.sway;
-    tiltZ = Math.atan2(left - right, 2.2) * BOAT.sway;
+    // Płaszczyzna najlepiej dopasowana do fali pod całym kadłubem: krótkie fale się uśredniają i łódź rusza się ciężko.
+    let rise = 0, along = 0, across = 0;
+    for (const [x, z] of FLOATS) {
+      const at = toWorld(x, z), y = waveHeight(at.x, at.z, seaTime);
+      rise += y / FLOATS.length;
+      along += (y * z) / FLOATS_LONG;
+      across += (y * x) / FLOATS_WIDE;
+    }
+    pace = damp(pace, Math.min(1, Math.hypot(state.vx, state.vz) / BOAT.swaySpeed), BOAT.swayBlend, dt);
+    const sway = lerp(...BOAT.sway, pace);
+    tiltX = damp(tiltX, -Math.atan(along) * sway, BOAT.tiltBlend, dt);
+    tiltZ = damp(tiltZ, Math.atan(across) * sway, BOAT.tiltBlend, dt);
     state.y = rise;
     root.position.set(state.x, rise, state.z);
     root.rotation.set(tiltX, state.yaw, tiltZ);
@@ -310,6 +335,7 @@ export function createBoat(scene, { x, z, yaw, solids, moorings }) {
     oars.instanceMatrix.needsUpdate = true;
     moorings.visible = Math.hypot(state.x - x, state.z - z) < 0.25 && Math.abs(wrapAngle(state.yaw - yaw)) < 0.05 && state.gear === 0;
     root.updateMatrixWorld(true);
+    toHull.copy(root.matrixWorld).invert();
   }
 
   const { helm } = BOAT, tillerAt = new THREE.Vector3();

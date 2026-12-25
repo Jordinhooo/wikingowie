@@ -23,7 +23,7 @@ function openWave(x, z, time) {
 const CELL = 2.5, HALF = Math.ceil((WALL.radius + 20) / CELL), SIZE = 2 * HALF + 1;
 const strengths = Float32Array.from({ length: SIZE * SIZE }, (_, n) => {
   const x = WALL.x + ((n % SIZE) - HALF) * CELL, z = WALL.z + (Math.floor(n / SIZE) - HALF) * CELL;
-  return lerp(SEA.calm, 1, smoothstep(-shoreDistance(x, z), 0, SEA.calmWidth));
+  return lerp(SEA.calm, 1, smoothstep(-shoreDistance(x, z), SEA.calmStart, SEA.calmWidth));
 });
 function strengthAt(x, z) {
   const u = (x - WALL.x) / CELL + HALF, v = (z - WALL.z) / CELL + HALF, i = Math.floor(u), j = Math.floor(v);
@@ -90,10 +90,13 @@ export function makeWater() {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nflat varying float vWave;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWave = position.y;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vWave;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + ${(SEA.bright / CREST).toFixed(3)} * vWave;`);
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float crest = vWave / ${CREST.toFixed(3)};
+        diffuseColor.rgb *= 1.0 + ${SEA.bright.toFixed(3)} * crest;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.93, 0.97), ${SEA.foam.toFixed(3)} * smoothstep(0.35, 0.9, crest));`);
   };
   mesh.frustumCulled = false;
-  const power = new Float32Array(inner), { array } = position;
+  const power = new Float32Array(inner), heights = new Float64Array(inner), { array } = position;
   let atX = NaN, atZ = NaN;
   return {
     mesh,
@@ -107,8 +110,20 @@ export function makeWater() {
           power[n] = strengthAt(x + dx, z + dz) * clamp((SEA.radius - Math.hypot(dx, dz)) / SEA.fade, 0, 1);
         }
       }
-      for (let n = 0; n < inner; n++) if (power[n] > 0) array[3 * n + 1] = openWave(x + array[3 * n], z + array[3 * n + 2], time) * power[n];
-      else array[3 * n + 1] = 0;
+      // To samo co openWave(), ale szybciej: w rzędzie punkty są co STEP, więc sinus i cosinus następnego to obrót poprzednich o stały kąt.
+      heights.fill(0);
+      for (const w of waves) {
+        const turnSin = Math.sin(w.x * STEP), turnCos = Math.cos(w.x * STEP);
+        for (let n = 0; n < inner; n += width) {
+          const phase = w.x * (x + array[3 * n]) + w.z * (z + array[3 * n + 2]) - w.turn * time;
+          let sin = w.amplitude * Math.sin(phase), cos = w.amplitude * Math.cos(phase);
+          for (let i = n; i < n + width; i++) {
+            heights[i] += sin;
+            [sin, cos] = [sin * turnCos + cos * turnSin, cos * turnCos - sin * turnSin];
+          }
+        }
+      }
+      for (let n = 0; n < inner; n++) array[3 * n + 1] = heights[n] * power[n];
       position.needsUpdate = true;
     },
   };

@@ -19,25 +19,38 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
 
   // ---------- kształt ----------
   const map = await a.evaluate(({ WALL }) => {
-    const { world, scene } = __game, out = { counts: [], tops: [], grass: 9, washed: 0, shallow: 9 };
+    const { world, scene } = __game, out = { counts: [], tops: [], grass: 9, washed: 0, shallow: 9, areas: [], bare: 99, beaches: [] };
     const edge = ({ x, z, radius }) => Array.from({ length: 240 }, (_, k) => { const t = (k / 240) * Math.PI * 2; let r = radius + 6; while (world.shoreDistance(x + Math.cos(t) * r, z + Math.sin(t) * r) < 0) r -= 0.02; return [x + Math.cos(t) * r, z + Math.sin(t) * r]; });
     const [home, other] = world.islands.map(edge);
     out.gap = Math.min(...home.map(([x, z]) => Math.min(...other.map(([u, v]) => Math.hypot(x - u, z - v)))));
     world.islands.forEach((s, i) => {
-      let top = 0;
-      for (let x = -50; x <= 50; x += 0.25) for (let z = -50; z <= 50; z += 0.25) {
+      let top = 0, area = 0;
+      const step = i ? 0.4 : 0.25, reach = s.radius + 8;
+      for (let x = -reach; x <= reach; x += step) for (let z = -reach; z <= reach; z += step) {
         const X = s.x + x, Z = s.z + z, h = world.heightAt(X, Z), wave = world.waveTop(X, Z);
         top = Math.max(top, h);
+        if (world.shoreDistance(X, Z) > 0) area += step * step;
         if (h > 0 && world.surfaceAt(X, Z) === 'grass') out.grass = Math.min(out.grass, h - wave);
         if (h > 0 && h < wave) out.washed = Math.max(out.washed, world.shoreDistance(X, Z));
       }
       out.tops.push(top);
+      out.areas.push(area);
       out.counts.push(world.obstacles.filter((o) => o.island === i).reduce((n, o) => ({ ...n, [o.kind]: (n[o.kind] ?? 0) + 1 }), {}));
     });
     // Na drugiej wyspie nie stoi nic poza drzewami, a drzewa nie stoją w wodzie.
-    const far = world.islands[1], near = (s) => Math.hypot(s.x - far.x, s.z - far.z) < 45;
+    const far = world.islands[1], near = (s) => Math.hypot(s.x - far.x, s.z - far.z) < far.radius + 5;
     out.others = [...world.solids.circles, ...world.solids.boxes].filter((s) => near(s) && s.kind !== 'pine' && s.kind !== 'oak').length;
     out.dry = Math.min(...world.obstacles.filter((o) => o.kind !== 'rock').map((o) => world.heightAt(o.x, o.z)));
+    for (const c of far.clearings) for (const o of world.obstacles) out.bare = Math.min(out.bare, Math.hypot(o.x - far.x - c.x, o.z - far.z - c.z) - o.radius - c.radius);
+    // Plaża: od linii wody w głąb lądu szeroki, łagodny piasek bez drzew.
+    for (const b of far.beaches) {
+      let wide = 0, steep = 0, x = far.x + b.x, z = far.z + b.z;
+      const grow = (x, z) => [world.shoreDistance(x + 0.5, z) - world.shoreDistance(x - 0.5, z), world.shoreDistance(x, z + 0.5) - world.shoreDistance(x, z - 0.5)];
+      for (let i = 0; i < 400; i++) { const [gx, gz] = grow(x, z), way = -Math.sign(world.shoreDistance(x, z)) * 0.05; x += gx * way; z += gz * way; }
+      const [gx, gz] = grow(x, z), size = Math.hypot(gx, gz);
+      for (let d = 0.5; d < 20 && world.surfaceAt(x + (gx / size) * d, z + (gz / size) * d) === 'sand'; d += 0.25) { wide = d; steep = Math.max(steep, world.heightAt(x + (gx / size) * d, z + (gz / size) * d) / d); }
+      out.beaches.push([wide, steep]);
+    }
     out.wall = Math.max(...[...home, ...other].map(([x, z]) => Math.hypot(x - WALL.x, z - WALL.z)));
     out.mountains = 999;
     scene.traverse((o) => {
@@ -52,6 +65,8 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
     return out;
   }, { WALL });
   check('druga wyspa ok. 100 m od brzegu', Math.abs(map.gap - 100) < 3, `${map.gap.toFixed(1)} m`);
+  check('druga wyspa jest ok. 2,5 raza większa niż dawne 2830 m² i ma wzniesienia', Math.abs(map.areas[1] / 2830 - 2.5) < 0.15 && map.tops[1] > 5, `${map.areas[1].toFixed(0)} m², najwyżej ${map.tops[1].toFixed(1)} m, główna ${map.areas[0].toFixed(0)} m²`);
+  check('ma dwie szerokie, łagodne plaże i polany bez drzew', map.beaches.length >= 2 && map.beaches.every(([wide, steep]) => wide > 6 && steep < 0.2) && map.bare > 0, map.beaches.map(([wide, steep]) => `${wide.toFixed(1)} m piasku, nachylenie do ${(steep * 100).toFixed(0)}%`).join('; '));
   check('na drugiej wyspie są tylko drzewa', map.others === 0 && Object.keys(map.counts[1]).sort().join() === 'oak,pine' && map.dry > 0.3, JSON.stringify(map.counts[1]));
   check('fale nie sięgają trawy, tylko obmywają piasek', map.grass > 0.3 && map.washed > 0.05 && map.washed < 1.5, `trawa co najmniej ${(map.grass * 100).toFixed(0)} cm nad falą, piasek mokry do ${map.washed.toFixed(1)} m od wody`);
   check('między wyspami jest głęboko', map.shallow > 2.5, `co najmniej ${map.shallow.toFixed(1)} m`);
@@ -59,7 +74,7 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
 
   // ---------- fale ----------
   const waves = await a.evaluate(({ WALL }) => {
-    const { world, island, scene, seaClock } = __game, range = (x, z) => { let low = 9, high = -9; for (let t = 0; t < 900; t++) { const y = world.waveHeight(x, z, t * 0.11); low = Math.min(low, y); high = Math.max(high, y); } return high - low; };
+    const { world, island, scene, seaClock } = __game, range = (x, z) => { let low = 9, high = -9; for (let t = 0; t < 4000; t++) { const y = world.waveHeight(x, z, t * 0.11); low = Math.min(low, y); high = Math.max(high, y); } return high - low; };
     const out = { open: range(WALL.x + 5, WALL.z + 20), shore: 0, step: 0, drawn: 0 };
     for (let t = 0; t < 6; t++) { let r = 40; while (world.shoreDistance(Math.cos(t) * r, Math.sin(t) * r) > 0) r += 0.1; out.shore = Math.max(out.shore, range(Math.cos(t) * r, Math.sin(t) * r)); }
     for (let i = 0; i < 400; i++) { const x = 40 + i * 0.25; out.step = Math.max(out.step, Math.abs(world.waveHeight(x + 0.25, 12, 100) - world.waveHeight(x, 12, 100))); }
@@ -74,7 +89,7 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
     __game.paused = false;
     return out;
   }, { WALL });
-  check('fale: ok. 0,4 m na otwartym morzu, przy brzegu dużo słabsze', waves.open > 0.32 && waves.open < 0.46 && waves.shore < waves.open * 0.4, `${(waves.open * 100).toFixed(0)} cm i ${(waves.shore * 100).toFixed(0)} cm`);
+  check('fale: ponad 1 m na otwartym morzu, przy brzegu ok. 0,2 m', waves.open > 1 && waves.open < 1.3 && waves.shore > 0.1 && waves.shore < 0.25, `${(waves.open * 100).toFixed(0)} cm i ${(waves.shore * 100).toFixed(0)} cm`);
   check('narysowana tafla zgadza się z funkcją fali', waves.drawn < 1e-4 && waves.step < 0.06);
 
   // ---------- wspólny czas, mimo że zegary komputerów się różnią ----------
@@ -115,6 +130,33 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
     return out;
   });
   check('łódź buja się na tych samych falach', boat.gap < 0.08 && boat.tilt > 0.005 && boat.tilt < 0.15, `przechył do ${((boat.tilt * 180) / Math.PI).toFixed(1)}°`);
+  const rough = await a.evaluate(async ({ WALL }) => {
+    const { HULL, halfBeam, sheer } = await import('/src/sailing.js'), { boat, world } = __game, home = { ...boat.state }, out = [];
+    // Rejs 40 s bez zawracania przez otwarte morze: największy przechył, jego najszybsza zmiana i najniższa burta nad wodą.
+    for (const speed of [0, 7]) {
+      const r = { tilt: 0, rate: 0, rail: 9, rise: 0 };
+      let last = null;
+      for (let i = 0; i < 2400; i++) {
+        const t = i / 60;
+        Object.assign(boat.state, { x: WALL.x + 5, z: WALL.z - 120 + speed * t, yaw: 0, vx: 0, vz: speed });
+        boat.update(1 / 60, 3000 + t);
+        if (i < 240) continue;
+        const { x, z } = boat.tilt;
+        r.tilt = Math.max(r.tilt, Math.abs(x), Math.abs(z));
+        r.rise = Math.max(r.rise, Math.abs(boat.state.y));
+        if (last) r.rate = Math.max(r.rate, Math.hypot(x - last.x, z - last.z) * 60);
+        last = { x, z };
+        for (let s = -0.95; s < 1; s += 0.19) for (const side of [-1, 1]) { const at = boat.toWorld(side * halfBeam(s), s * HULL.half); r.rail = Math.min(r.rail, boat.heightOf(side * halfBeam(s), sheer(s), s * HULL.half) - world.waveHeight(at.x, at.z, 3000 + t)); }
+      }
+      out.push(r);
+    }
+    Object.assign(boat.state, home);
+    boat.update(1 / 60, 0);
+    return out;
+  }, { WALL });
+  const degrees = (v) => `${((v * 180) / Math.PI).toFixed(1)}°`;
+  check('na morzu łódź wyraźnie się kołysze, w rejsie mocniej, ale fala nie przelewa się przez burtę', rough.every((r) => r.tilt > 0.07 && r.tilt < 0.27 && r.rate < 0.6 && r.rail > 0.3) && rough[1].tilt > rough[0].tilt && rough[0].rise > 0.25,
+    rough.map((r) => `do ${degrees(r.tilt)}, ${degrees(r.rate)}/s, burta ${(r.rail * 100).toFixed(0)} cm nad falą`).join('; '));
   const held = await a.evaluate(({ WALL, other }) => {
     const { world } = __game;
     let worst = -99;
@@ -127,19 +169,19 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
   }, { WALL, other: ISLANDS[1] });
   check('nic nie wychodzi poza granicę', held <= 0.001, `najdalej ${held.toFixed(4)} m`);
 
-  const shots2 = [['morze-z-plazy', 41, 5, 0.05], ['morze-wzdluz-brzegu', 38, 18, 0.15], ['druga-wyspa', 148, 20, 0.1]];
+  const shots2 = [['morze-z-plazy', 41, 5, 0.05], ['morze-wzdluz-brzegu', 38, 18, 0.15], ['druga-wyspa', 169, 30, 0.1]];
   for (const [name, x, z, pitch] of shots2) {
     await a.evaluate(([x, z, pitch, other]) => { const { player } = __game; player.placeAt(x, z, Math.atan2(other.x - x, other.z - z)); player.view.pitch = pitch; }, [x, z, pitch, ISLANDS[1]]);
     await a.waitForTimeout(500);
     await a.screenshot({ path: `${shots}${name}.png` });
   }
   const speeds = [];
-  for (const [x, z, tx, tz] of [[41, 5, ISLANDS[1].x, ISLANDS[1].z], [148, 20, 0, 0]]) {
+  for (const [x, z, tx, tz] of [[41, 5, ISLANDS[1].x, ISLANDS[1].z], [169, 30, 0, 0]]) {
     await a.evaluate(([x, z, tx, tz]) => __game.player.placeAt(x, z, Math.atan2(tx - x, tz - z)), [x, z, tx, tz]);
     await a.waitForTimeout(300);
     speeds.push(await a.evaluate(() => new Promise((done) => { let n = 0; const start = performance.now(), tick = () => (++n < 150 ? requestAnimationFrame(tick) : done(n / ((performance.now() - start) / 1000))); requestAnimationFrame(tick); })));
   }
   const load = await a.evaluate(() => __game.renderer.info.render);
   check('płynność z widokiem na morze i obie wyspy', speeds.every((v) => v > 57), `${speeds.map((v) => v.toFixed(0)).join(' i ')} FPS, ${load.calls} wywołań, ${load.triangles} trójkątów`);
-  check('suma wysokości fal w config.js', Math.abs(SEA.waves.reduce((sum, w) => sum + w.height, 0) - 0.45) < 0.06);
+  check('suma wysokości fal w config.js', Math.abs(SEA.waves.reduce((sum, w) => sum + w.height, 0) - 1.26) < 0.1);
 });

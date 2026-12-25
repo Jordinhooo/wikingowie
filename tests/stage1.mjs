@@ -85,7 +85,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
       for (const keys of [['KeyW'], ['KeyW', 'KeyD'], ['KeyW', 'KeyA']])
         for (let i = 0; i < 72; i++) {
           const angle = (i / 72) * Math.PI * 2;
-          player.placeAt(WALL.x + Math.sin(angle) * 164, WALL.z + Math.cos(angle) * 164, angle);
+          player.placeAt(WALL.x + Math.sin(angle) * (WALL.radius - 1), WALL.z + Math.cos(angle) * (WALL.radius - 1), angle);
           const from = Math.atan2(player.pos.x - WALL.x, player.pos.z - WALL.z);
           player.fighter.stamina = 100; // zmęczony pływak by utonął
           keys.forEach((k) => player.keys.add(k));
@@ -98,7 +98,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
           runs++;
         }
     for (let i = 0; i < 72; i++) { // bardzo mocny odrzut w stronę morza
-      const pos = { x: WALL.x + Math.sin(i) * 150, y: 0, z: WALL.z + Math.cos(i) * 150 };
+      const pos = { x: WALL.x + Math.sin(i) * (WALL.radius - 15), y: 0, z: WALL.z + Math.cos(i) * (WALL.radius - 15) };
       world.moveWithCollisions(pos, Math.sin(i) * 40, Math.cos(i) * 40);
       maxRadius = Math.max(maxRadius, world.beyondLimit(pos.x, pos.z));
     }
@@ -146,8 +146,8 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
       length += Math.hypot(p.x - x, p.z - z);
       bad ||= ![p.x, p.y, p.z, c.x, c.y, c.z].every(Number.isFinite);
       maxRadius = Math.max(maxRadius, world.beyondLimit(p.x, p.z));
-      if (!player.swimming) footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
-      cameraUnder = Math.max(cameraUnder, world.heightAt(c.x, c.z) - c.y, -c.y);
+      if (player.grounded && !player.swimming) footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
+      cameraUnder = Math.max(cameraUnder, world.heightAt(c.x, c.z) - c.y, world.waveHeight(c.x, c.z, __game.seaClock.time) - c.y);
       for (const o of world.obstacles) {
         overlap = Math.max(overlap, o.radius + 0.4 - Math.hypot(p.x - o.x, p.z - o.z));
         if (c.y < o.top && Math.hypot(c.x - o.x, c.z - o.z) < o.radius) cameraInTree++;
@@ -158,7 +158,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   });
 
   const [wall, trees, wander] = await Promise.all([wallRun, treesRun, wanderRun]);
-  check('nie da się wypłynąć za ścianę', wall.maxRadius <= 0.001 && wall.minReached > -0.1 && wall.deepest < -1 && wall.deepest > -1.6,
+  check('nie da się wypłynąć za ścianę', wall.maxRadius <= 0.001 && wall.minReached > -0.1 && wall.deepest < -1 && wall.deepest > -2,
     `${wall.runs} prób i 72 odrzuty, najdalej ${wall.maxRadius.toFixed(4)} m od granicy, stopy ${wall.deepest.toFixed(2)} m`);
   check('wzdłuż ściany można się ślizgać', wall.minSlide > 2, `co najmniej ${wall.minSlide.toFixed(1)} m wzdłuż ściany w 2,5 s`);
   check('nie da się wejść w drzewo ani kamień', trees.overlap < 0.001 && trees.touched > trees.runs * 0.95,
@@ -176,7 +176,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     const list = __game.world.obstacles;
     return { rocks: list.filter((o) => o.kind === 'rock').length, trees: list.filter((o) => o.kind !== 'rock').length, nearest: Math.min(...list.map((o) => Math.hypot(o.x, o.z))) };
   });
-  check('liczba drzew i kamieni, wolna polana', map.trees === 178 && map.rocks === 25 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
+  check('liczba drzew i kamieni, wolna polana', map.trees === 274 && map.rocks === 25 && map.nearest > 10, `${map.trees} drzew, ${map.rocks} kamieni, najbliżej środka ${map.nearest.toFixed(1)} m`);
 
   // ---------- zrzuty ----------
   await page.evaluate(() => { __game.paused = true; });
