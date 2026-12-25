@@ -43,22 +43,13 @@ export function depthAt(out) {
   return lerp(shallow.depth, seaDepth, smoothstep(out, shallow.width, shallow.width + shallow.slope));
 }
 
-// Tak daleko od brzegu da się dojść na nogach.
-const WADE_OUT = (() => { let out = 0; while (depthAt(out) < WORLD.wadeDepth) out += 0.01; return out; })();
-
-// O ile metrów miejsce leży za ścianą albo na głębokiej wodzie. Ujemne: jest w porządku.
-export const beyondLimit = (x, z) => Math.max(Math.hypot(x - WALL.x, z - WALL.z) - WALL.radius, -shoreDistance(x, z) - WADE_OUT);
+// O ile metrów miejsce leży za ścianą. Ujemne: jest przed nią.
+export const beyondLimit = (x, z) => Math.hypot(x - WALL.x, z - WALL.z) - WALL.radius;
 
 // Cofa kogoś, kto wyszedł za daleko, prosto na granicę, więc wzdłuż niej można się ślizgać.
 export function holdInside(pos) {
   const r = Math.hypot(pos.x - WALL.x, pos.z - WALL.z);
-  if (r > WALL.radius) {
-    pos.x = WALL.x + ((pos.x - WALL.x) * WALL.radius) / r;
-    pos.z = WALL.z + ((pos.z - WALL.z) * WALL.radius) / r;
-  }
-  const { island, inland } = nearestIsland(pos.x, pos.z), out = -inland - WADE_OUT;
-  if (out <= 0) return;
-  const away = Math.hypot(pos.x - island.x, pos.z - island.z), share = (away - out) / away;
-  pos.x = island.x + (pos.x - island.x) * share;
-  pos.z = island.z + (pos.z - island.z) * share;
+  if (r <= WALL.radius) return;
+  pos.x = WALL.x + ((pos.x - WALL.x) * WALL.radius) / r;
+  pos.z = WALL.z + ((pos.z - WALL.z) * WALL.radius) / r;
 }

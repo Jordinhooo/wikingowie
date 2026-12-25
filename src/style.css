@@ -104,12 +104,14 @@ input[aria-invalid="true"] { border-color: #f0907a; }
 #pause .invite { padding-top: 20px; border-top: 1px solid var(--line); }
 
 /* Klawisze zwykłą czcionką, żeby dało się je szybko przeczytać. */
-#menu:has(#controls:not([hidden])) { width: 560px; padding: 13px 32px; } /* cała lista mieści się bez przewijania w oknie o wysokości 720 px */
+#menu:has(#controls:not([hidden])) { width: min(1010px, 100vw); padding: 24px 32px; } /* cała lista mieści się bez przewijania w oknie o wysokości 720 px */
 #menu #controls { gap: 9px; }
-#controls h3 { margin: 0 0 -6px; }
+.keys { columns: 2; column-gap: 34px; }
+.keys > div { break-inside: avoid; padding-bottom: 14px; }
+#controls h3 { margin: 0 0 4px; }
 #controls .note { font-size: 14px; line-height: 1.2; }
 #menu #controls .back { min-height: 46px; margin-top: 2px; }
-#controls dl { display: grid; grid-template-columns: 206px 1fr; gap: 0; margin: 0; font: 400 16px/1.35 var(--plain); }
+#controls dl { display: grid; grid-template-columns: 178px 1fr; gap: 0; margin: 0; font: 400 16px/1.35 var(--plain); }
 #controls :is(dt, dd) { margin: 0; padding: 2.5px 0; border-top: 1px solid rgb(214 152 94 / 0.25); }
 #controls :is(dt, dd):nth-of-type(1) { border-top: 0; }
 #controls dt { padding-right: 12px; color: #f6cf86; font-weight: 600; }
@@ -159,6 +161,18 @@ input[aria-invalid="true"] { border-color: #f0907a; }
 .close-key { margin-top: 20px; color: var(--muted); font: 400 18px/1.4 var(--plain); text-transform: uppercase; }
 kbd { padding: 1px 6px; border: 1.5px solid currentcolor; border-radius: 5px; font: 400 15px/1.4 var(--plain); }
 #walking { position: fixed; left: calc(50% + min(180px, 50vw - 16px) + 12px); bottom: 32px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
+/* Łódź: dziób na tarczy jest u góry, strzałka pokazuje, dokąd wieje wiatr, a ciemne pole, gdzie żagiel nie działa. */
+#boat { position: fixed; left: 16px; bottom: 152px; display: flex; align-items: center; gap: 14px; padding: 12px 16px 10px; pointer-events: none; }
+#wind circle { fill: rgb(30 8 2 / 0.45); stroke: var(--frame); stroke-width: 2; }
+#wind .dead { fill: rgb(20 5 0 / 0.6); }
+#wind .ship { fill: #b98a55; stroke: #f0d9a8; stroke-width: 1.5; }
+#wind-arrow { fill: #e2573c; stroke: #e2573c; stroke-width: 2; }
+#wind[data-power='weak'] #wind-arrow { fill: #f4efe2; stroke: #f4efe2; }
+#wind[data-power='good'] #wind-arrow { fill: var(--gold); stroke: var(--gold); }
+#wind-text { margin: 2px 0 0; font-size: 14px; text-align: center; }
+#gears { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 14px; color: var(--muted); }
+#gears li { padding: 3px 10px; border: 1px solid transparent; border-radius: 5px; white-space: nowrap; }
+#gears li[data-on] { border-color: #8a5213; background: linear-gradient(rgb(255 226 140 / 0.86), rgb(226 146 38 / 0.86)), var(--wood); color: var(--gold-text); }
 #prompt { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); padding: 10px 20px; font-size: 18px; font-weight: 700; pointer-events: none; }
 
 /* Okno kowala stoi z lewej, żeby było widać chatkę. */
@@ -197,6 +211,7 @@ body:has(#weapons:not([hidden])) #vitals { display: none; }
 
 @media (max-width: 760px) {
   #menu, #menu:has(#controls:not([hidden])) { inset: auto 0 0 0; width: 100%; max-height: 66vh; padding: 24px 20px; }
+  .keys { columns: 1; }
   #controls dl { grid-template-columns: 136px 1fr; }
   #menu section { gap: 18px; }
   h1 { font-size: 34px; }

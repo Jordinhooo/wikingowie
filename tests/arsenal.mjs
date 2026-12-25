@@ -62,6 +62,12 @@ await runTest(5280, async ({ browser, url, check, watch }) => {
       await a.evaluate((heavy) => __game.player.attack(heavy), heavy);
       await a.waitForTimeout(time + 950);
     }
+    // Na obciążonym komputerze gra bywa wolniejsza niż zegar, więc odrzut mierzymy, gdy obaj już stoją.
+    for (const page of [a, b]) await page.waitForFunction(() => {
+      const { pos, fighter } = __game.player, last = window.lastPlace;
+      window.lastPlace = { x: pos.x, z: pos.z };
+      return last && !fighter.swing && Math.hypot(pos.x - last.x, pos.z - last.z) < 0.001;
+    }, null, { polling: 120, timeout: 5000 });
     const anna = await look(a), bruno = await look(b);
     return { damage: 100 - bruno.health, pushed: bruno.z - distance, recoil: -anna.z };
   }
@@ -153,7 +159,7 @@ await runTest(5280, async ({ browser, url, check, watch }) => {
       n++;
       for (let i = 0; i < 7; i++) {
         const angle = t * 0.6 + (i / 7) * Math.PI * 2, x = Math.sin(angle) * 3.6, z = Math.cos(angle) * 3.6;
-        remotes.receive(`p${i}`, [x, z, angle, 0, 0, 0, 90, 100, 0, 0, 0, 0.3]);
+        remotes.receive(`p${i}`, [x, z, angle, 0, 0, 0, 90, 100, 0, 0, 0, 0.3, 0]);
         if ((n + i) % 7 === 0) handleEvent(`p${i}`, { t: 'shot', n, x, y: 2.3, z, vx: Math.sin(angle) * 48, vy: 6, vz: Math.cos(angle) * 48 });
         if ((n + i) % 7 === 3) handleEvent(`p${i}`, { t: 'windup', heavy: false });
       }

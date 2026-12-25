@@ -8,6 +8,7 @@ import { MAX_PLAYERS, connect } from './net.js';
 import { createSmith } from './npc.js';
 import { createPlayer } from './player.js';
 import { createRemotes, parseLook } from './remote.js';
+import { createBoat } from './boat.js';
 import { createHarbor } from './harbor.js';
 import { createMountains } from './mountains.js';
 import { createSmithy } from './smithy.js';
@@ -23,6 +24,7 @@ const HIDDEN_CATCH_UP = 2; // w ukrytej karcie krok robi licznik sieci, który b
 const HELP_MS = 14000;
 const LEAVE_MS = 400; // tyle najwyżej czekamy, aż inni dostaną wiadomość o wyjściu
 const ROOM_FULL_WINDOW = 30000; // „pokój pełny” dotyczy tylko kogoś, kto właśnie wchodzi
+const BOAT_PROMPTS = { helm: 'F: chwyć ster', taken: 'Ster jest zajęty', climb: 'F: wejdź na łódź' };
 const canvas = document.querySelector('#game');
 
 async function start() {
@@ -40,12 +42,13 @@ async function start() {
   scene.add(viking.root);
 
   let session = null; // { room, profile, net, selfId, timer, joinedAt, settled, crowdedAt, killer, hitsGiven, hitsTaken }
-  let time = 0, last = performance.now(), helpUntil = 0, unlockedAt = 0, scoresHeld = false;
+  let time = 0, last = performance.now(), helpUntil = 0, helmHelpUntil = 0, unlockedAt = 0, scoresHeld = false;
 
   const seaClock = createClock();
   const keyGuard = createKeyGuard(() => session !== null);
   const sound = createSound();
-  const smithy = createSmithy(scene), harbor = createHarbor(scene);
+  const smithy = createSmithy(scene), boat = createBoat(scene, createHarbor(scene));
+  const seaTime = () => seaClock.time;
   createVillage(scene);
   createMountains(scene);
   const smith = createSmith(scene, { onStrike: (place) => { if (session) sound.play('anvil', place); } });
@@ -71,7 +74,7 @@ async function start() {
     onAppear: ({ name }) => ui.toast(`${name} jest na wyspie`),
     onDisappear: ({ name }) => ui.toast(`${name} znika z wyspy`),
     onChange: () => showPlayers(),
-  });
+  }, boat, seaTime);
   const myId = () => session?.selfId ?? 'ja'; // identyfikator przychodzi chwilę po wejściu
   const alive = () => remotes.positions().filter((p) => !p.dead);
   const player = createPlayer(viking, camera, canvas, {
@@ -89,7 +92,15 @@ async function start() {
       player.spawn(alive());
       sound.play('respawn');
     },
-  });
+    onDrown() {
+      sound.play('death');
+      if (!session) return;
+      arrows.clearBody(myId());
+      session.killer = '';
+      session.net.sendEvent({ t: 'death', by: myId() });
+      ui.toast(`${session.profile.name} tonie`);
+    },
+  }, boat, seaTime);
   const arrows = createArrows(scene, {
     getBodies: () => (player.fighter.dead ? alive() : [...alive(), { id: myId(), x: player.pos.x, y: player.pos.y, z: player.pos.z }]),
     vikingOf: (id) => (id === myId() ? viking : remotes.vikingOf(id)),
@@ -127,6 +138,12 @@ async function start() {
   // Wspólny czas morza: wszyscy dorównują do tego, kto ma największy.
   const tellTime = (current) => current.net.sendEvent({ t: 'clock', time: Math.floor(seaClock.time * 100) / 100 });
 
+  // Łódź wysyła tylko ten, kto ją liczy. dt: czas od poprzedniej próby.
+  function tellBoat(current, dt) {
+    const message = boat.message(dt);
+    if (message) current.net.sendEvent(message);
+  }
+
   function enter({ name, room, ...look }) {
     if (session) return;
     const current = { room, profile: { name, ...parseLook(look), weapon: player.fighter.weapon }, pings: new Map(), joinedAt: performance.now(), settled: false, crowdedAt: null, killer: '', hitsGiven: new Map(), hitsTaken: new Map(), arrowCount: 0, shots: new Map() };
@@ -139,6 +156,8 @@ async function start() {
         // Kto dołącza, dowiaduje się, jakie strzały w nas tkwią.
         onJoin: live(() => {
           tellTime(current);
+          boat.renew();
+          tellBoat(current, Infinity);
           const stuck = arrows.bodyList(myId());
           if (stuck.length) current.net.sendEvent({ t: 'arrows', list: stuck });
         }),
@@ -147,6 +166,7 @@ async function start() {
         onEvent: live(handleEvent),
         onLeave: live((id) => {
           remotes.leave(id);
+          boat.leave(id);
           arrows.clearBody(id);
         }),
         onError: live(showNetworkError),
@@ -156,10 +176,14 @@ async function start() {
       session = null;
       return ui.showHome('Nie udało się połączyć. Sprawdź, czy przeglądarka jest aktualna, i spróbuj jeszcze raz.');
     }
-    Promise.resolve(current.net.getSelfId()).then((id) => { current.selfId = id; }).catch(console.error);
+    Promise.resolve(current.net.getSelfId()).then((id) => {
+      current.selfId = id;
+      if (session === current) boat.setMe(id);
+    }).catch(console.error);
     current.timer = setInterval(() => {
       if (document.hidden) advance(performance.now(), HIDDEN_CATCH_UP); // ukryta karta nie rysuje, ale gra trwa
       current.net.sendState(player.snapshot());
+      tellBoat(current, NETWORK.sendInterval / 1000);
     }, NETWORK.sendInterval);
     current.pingTimer = setInterval(() => {
       measurePings(current);
@@ -350,6 +374,7 @@ async function start() {
   }
 
   function handleEvent(id, data) {
+    if (data?.t === 'boat') return boat.receive(id, data);
     const event = parseEvent(data);
     if (!event) return;
     if (event.t === 'clock') return seaClock.hear(event.time);
@@ -381,7 +406,7 @@ async function start() {
       arrows.clearBody(id);
       const mine = event.by === session.selfId;
       if (mine && performance.now() - (session.hitsGiven.get(id)?.at ?? -Infinity) < NETWORK.killWindow) player.fighter.kills++;
-      ui.toast(`${mine ? session.profile.name : remotes.nameOf(event.by)} zabija: ${remotes.nameOf(id)}`);
+      ui.toast(event.by === id ? `${remotes.nameOf(id)} tonie` : `${mine ? session.profile.name : remotes.nameOf(event.by)} zabija: ${remotes.nameOf(id)}`);
     }
   }
 
@@ -430,7 +455,12 @@ async function start() {
 
   function updateSmith() {
     if (ui.weaponsOpen && !nearSmith(1)) closeWeapons(); // śmierć albo odrzut od kowadła
-    ui.setPrompt(nearSmith() && !ui.menuOpen && !ui.weaponsOpen ? 'F: wybierz broń' : '');
+    ui.setPrompt(!session || ui.menuOpen || ui.weaponsOpen ? '' : nearSmith() ? 'F: wybierz broń' : BOAT_PROMPTS[player.boatAction()] ?? '');
+  }
+
+  // Na pokładzie widać bieg i wiatr.
+  function showBoat() {
+    ui.setBoat(session && player.aboard && !ui.weaponsOpen && !ui.menuOpen ? { gear: boat.state.gear, ...boat.windInfo(seaClock.time) } : null);
   }
 
   // ---------- menu i mysz ----------
@@ -477,6 +507,7 @@ async function start() {
     if (offer) return ui.setHint('');
     if (!session || ui.menuOpen || ui.weaponsOpen) ui.setHint('');
     else if (free) ui.setHint('Kliknij, żeby złapać mysz');
+    else if (player.steering) ui.setHint(performance.now() < helmHelpUntil ? 'W i S: bieg, A i D: ster, F: puść ster' : '');
     else if (performance.now() < helpUntil && player.fighter.weapon === 'bow') ui.setHint('Przytrzymaj lewy przycisk, żeby napiąć łuk, i puść, żeby strzelić. Prawy przerywa. Strzała opada, więc w daleki cel mierz wyżej.');
     else if (performance.now() < helpUntil) ui.setHint(`Lewy: atak, wciśnięte kółko lub E: mocny atak, prawy: blok, spacja: skok, ${keyGuard.ctrlWorks ? 'Ctrl lub C' : 'C'}: przewrót, Shift: chód, Esc: menu`);
     else ui.setHint('');
@@ -493,6 +524,7 @@ async function start() {
     if (e.code === 'Escape' && ui.weaponsOpen) return closeWeapons();
     if (e.code === 'Escape' && ui.menuOpen && !e.repeat && ui.back()) return;
     if (e.code === 'KeyF' && !e.repeat && nearSmith() && !ui.menuOpen && !ui.weaponsOpen) return openWeapons();
+    if (e.code === 'KeyF' && !e.repeat && session && !ui.menuOpen && !ui.weaponsOpen) return void player.useBoat();
     if (e.code !== 'Escape' || !session || document.pointerLockElement || performance.now() - unlockedAt < 300) return;
     if (ui.menuOpen) resume();
     else pause();
@@ -532,6 +564,9 @@ async function start() {
   const step = (dt) => {
     time += dt;
     seaClock.advance(dt);
+    // Najpierw łódź, bo pasażerowie płyną razem z nią.
+    boat.update(dt, seaClock.time, { steering: player.rudder, others: session && remotes.scores().map((p) => p.id) });
+    if (!player.steering) helmHelpUntil = performance.now() + HELP_MS;
     if (session) {
       settleSpawn();
       player.update(dt);
@@ -544,11 +579,11 @@ async function start() {
       island.update(seaClock.time, viking.root.position, Math.PI);
     }
     smithy.update(time);
-    harbor.update(seaClock.time);
     smith.update(dt, camera);
     updateSmith();
     updateHint();
     showFight();
+    showBoat();
   };
 
   // Przesuwa grę do chwili `now`, najwyżej o `limit` sekund, żeby po przerwie nie nadrabiać wszystkiego.
@@ -572,7 +607,7 @@ async function start() {
   resize();
 
   const game = {
-    player, viking, remotes, arrows, keyGuard, ui, sound, world, island, seaClock, smithy, harbor, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
+    player, viking, remotes, arrows, keyGuard, ui, sound, world, island, seaClock, smithy, boat, smith, scene, camera, renderer, step, enter, leave, showNetworkError, handleEvent, paused: false,
     get session() { return session; },
   };
   if (import.meta.env.DEV) window.__game = game;

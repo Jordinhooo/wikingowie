@@ -5,7 +5,7 @@ import { ARROW } from './config.js';
 import { lowPolyMaterial } from './lowpoly.js';
 import { MAX_PLAYERS } from './net.js';
 import { makeArrow } from './weapons.js';
-import { arrowBlocked } from './world.js';
+import { arrowBlocked, solids } from './world.js';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 
@@ -47,6 +47,8 @@ export function createArrows(scene, events) {
     if (contact === 'world') {
       arrow.stuck = true;
       arrow.age = 0;
+      const { x, y, z } = arrow.pos;
+      arrow.ride = solids.decks.find((deck) => deck.stopsArrow(x, y, z))?.carry(arrow.pos, arrow.vel);
       events.onStick(arrow.pos);
     } else if (contact && arrow.mine) {
       events.onHit(contact, arrow);
@@ -111,6 +113,7 @@ export function createArrows(scene, events) {
       for (let i = list.length - 1; i >= 0; i--) {
         const arrow = list[i];
         arrow.age += dt;
+        arrow.ride?.();
         if (arrow.age > ARROW.life || (!arrow.stuck && !fly(arrow, dt, bodies))) list.splice(i, 1);
       }
       for (const arrow of inBodies) arrow.age += dt;

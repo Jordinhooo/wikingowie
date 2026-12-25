@@ -194,9 +194,11 @@ export function surfaceAt(x, z, y) {
 // surface: 'wood' daje drewniany odgłos kroków. full: strzała wbija się w całe koło, a nie tylko w środek.
 // solidAt(x, y): przedmiot ze szparami (płot), kamera go nie zauważa, a strzały trafiają tylko w to, co widać.
 // covers: (x, y, z, margin) => boolean, czyli dachy: zatrzymują kamerę, ale nie gracza
-export const solids = { circles: [...obstacles], boxes: [], covers: [] };
+// decks: ruchome pokłady (łódź). { surface, supportAt(x, z, y), push(pos, falling), blocksCamera(x, y, z, margin), stopsArrow(x, y, z) }
+export const solids = { circles: [...obstacles], boxes: [], covers: [], decks: [] };
 
-export function addSolids({ circles = [], boxes = [], covers = [] }) {
+export function addSolids({ circles = [], boxes = [], covers = [], decks = [] }) {
+  solids.decks.push(...decks);
   solids.circles.push(...circles);
   solids.boxes.push(...boxes);
   solids.covers.push(...covers);
@@ -240,6 +242,10 @@ export function supportAt(x, z, y) {
     const local = intoBox(b, x, z), edge = WORLD.footRadius;
     if (Math.abs(local.x) < b.halfX + edge && Math.abs(local.z) < b.halfZ + edge) offer(b.top, b);
   }
+  for (const deck of solids.decks) {
+    const top = deck.supportAt(x, z, y);
+    if (top !== null) offer(top, deck);
+  }
   return { height, object };
 }
 
@@ -248,6 +254,7 @@ export function overlapsObject(pos) {
   const free = { x: pos.x, z: pos.z };
   for (const b of solids.boxes) if (b.stand && !isOverBox(b, pos)) leaveBox(b, free);
   for (const o of solids.circles) if (o.stand && !isOverCircle(o, pos)) leaveCircle(o, free);
+  for (const deck of solids.decks) deck.push(Object.assign(free, { y: pos.y }), false);
   return Math.hypot(free.x - pos.x, free.z - pos.z) > 0.01;
 }
 
@@ -280,6 +287,7 @@ function resolveCollisions(pos, falling) {
   if (falling) slideOff(pos);
   for (let pass = 0; pass < 12; pass++) { // w klinie między dwoma przedmiotami trzeba kilku przybliżeń
     let touched = false;
+    for (const deck of solids.decks) if (deck.push(pos, falling)) touched = true; // łódź pierwsza: ściśnięty między nią a pomostem nie wejdzie w pomost
     for (const b of solids.boxes) if (!(falling && b.stand) && !isOverBox(b, pos) && leaveBox(b, pos)) touched = true;
     for (const o of solids.circles) if (!(falling && o.stand) && !isOverCircle(o, pos) && leaveCircle(o, pos)) touched = true;
     if (!touched) break;
@@ -305,7 +313,7 @@ export function insideSolid(x, y, z, margin = 0) {
     const local = intoBox(b, x, z);
     if (Math.abs(local.x) < b.halfX + margin && Math.abs(local.z) < b.halfZ + margin) return true;
   }
-  return solids.covers.some((cover) => cover(x, y, z, margin));
+  return solids.covers.some((cover) => cover(x, y, z, margin)) || solids.decks.some((deck) => deck.blocksCamera(x, y, z, margin));
 }
 
 // Widoczny kształt drzew i kamieni przy skali 1, według lowpoly.js. Strzały wbijają się w to, co widać,
@@ -337,7 +345,7 @@ export function arrowBlocked(x, y, z) {
     const local = intoBox(b, x, z);
     if (Math.abs(local.x) < b.halfX && Math.abs(local.z) < b.halfZ && (!b.solidAt || b.solidAt(local.x, y))) return true;
   }
-  return solids.covers.some((cover) => cover(x, y, z, -0.05));
+  return solids.covers.some((cover) => cover(x, y, z, -0.05)) || solids.decks.some((deck) => deck.stopsArrow(x, y, z));
 }
 
 // Jak daleko od punktu `from` można odsunąć kamerę w kierunku `dir`, zanim w coś wejdzie, także w ziemię i wodę.

@@ -172,7 +172,7 @@ await runTest(5290, async ({ browser, url, check, watch }) => {
     }
     return { wall, tree, hut, exact, runs, at, quickest };
   }, { hx: SMITHY.x, hz: SMITHY.z });
-  check('przewrót nie przechodzi przez drzewo, chatę ani ścianę', rolls.wall > -0.5 && rolls.wall <= 0.001 && rolls.tree < 0.001 && rolls.hut < 0.01 && rolls.quickest < 0.32, `${rolls.runs} przewrotów, najdalej ${rolls.wall.toFixed(2)} m od granicy, najdłuższy ruch w klatce ${(rolls.quickest * 100).toFixed(0)} cm`);
+  check('przewrót nie przechodzi przez drzewo, chatę ani ścianę', rolls.wall <= 0.001 && rolls.tree < 0.001 && rolls.hut < 0.01 && rolls.quickest < 0.32, `${rolls.runs} przewrotów, najdłuższy ruch w klatce ${(rolls.quickest * 100).toFixed(0)} cm`);
   check('droga taka sama przy każdej liczbie klatek', rolls.exact.every((d) => near(d, 3.5, 0.05)), rolls.exact.map((d) => `${d.toFixed(2)} m`).join(', '));
 
   const climb = await a.evaluate(({ x: sx, z: sz, yaw, crates }) => { // kamienie, skrzynie, kowadło

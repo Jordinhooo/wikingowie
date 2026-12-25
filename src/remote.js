@@ -1,11 +1,12 @@
 // Inni gracze: sprawdzanie danych z sieci, wygładzanie ruchu, ich ciosy, pojawianie się i znikanie.
 import * as THREE from 'three';
 import { POSE, PROTECTED, attackOf, isWeapon, swingClipTime } from './combat.js';
-import { CAMERA, JUMP, NETWORK, PLAYER, ROLL } from './config.js';
+import { CAMERA, JUMP, NETWORK, PLAYER, ROLL, SWIM } from './config.js';
 import { DEFAULT_LOOK, HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS, PEER_TIMEOUT_MS } from './net.js';
+import { HULL } from './sailing.js';
 import { createViking } from './viking.js';
-import { beyondLimit, heightAt, smoothHeightAt, supportAt } from './world.js';
+import { beyondLimit, heightAt, smoothHeightAt, supportAt, waveHeight } from './world.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -31,22 +32,35 @@ export function parseProfile(data) {
   return { name: cleanName(data?.name) || 'Wiking', ...parseLook(data), weapon: isWeapon(data?.weapon) ? data.weapon : 'sword' };
 }
 
-// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] albo null, gdy cokolwiek się nie zgadza.
+export const PLACE = { land: 0, boat: 1, water: 2 };
+
+// [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch, place] albo null, gdy cokolwiek się nie zgadza.
 // yaw: dokąd zwrócona jest postać, a nie kamera gracza.
-// lift: wysokość stóp nad ziemią, pitch: patrzenie w górę (ujemne) i w dół.
+// lift: wysokość stóp nad ziemią albo pokładem, pitch: patrzenie w górę (ujemne) i w dół.
+// place: na lądzie i w powietrzu, na łodzi (miejsce i kierunek są wtedy względem niej) albo w wodzie.
 export function parseState(data) {
-  if (!Array.isArray(data) || data.length !== 12 || !data.every((v) => Number.isFinite(v))) return null;
-  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch] = data;
-  if (beyondLimit(x, z) > 0.1 || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
+  if (!Array.isArray(data) || data.length !== 13 || !data.every((v) => Number.isFinite(v))) return null;
+  const [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch, place] = data, onBoat = place === PLACE.boat;
+  if (![0, 1, 2].includes(place) || (onBoat ? Math.abs(x) > 3 || Math.abs(z) > 6.5 : beyondLimit(x, z) > 0.1) || Math.hypot(vx, vz) > NETWORK.maxSpeed) return null;
   if (!Number.isInteger(anim) || anim < 0 || anim >= PROTECTED * 2 || anim % PROTECTED > POSE.roll) return null;
-  if (lift < 0 || lift > NETWORK.maxHeight || pitch < CAMERA.minPitch - 0.01 || pitch > CAMERA.maxPitch + 0.01) return null;
+  if (lift < (onBoat ? -3 : 0) || lift > NETWORK.maxHeight || pitch < CAMERA.minPitch - 0.01 || pitch > CAMERA.maxPitch + 0.01) return null;
   if (hp < 0 || hp > PLAYER.health || stamina < 0 || stamina > PLAYER.stamina || !isCount(kills) || !isCount(deaths)) return null;
-  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift, pitch };
+  return { x, z, yaw: wrapAngle(yaw), vx, vz, pose: anim % PROTECTED, isProtected: anim >= PROTECTED, hp, stamina, kills, deaths, lift, pitch, place };
 }
 
 // events: { onAppear(profile), onDisappear(profile), onChange(), onMove(kind, position, strength), onRespawn(position) }
-export function createRemotes(scene, events) {
+// boat: łódź z boat.js, seaTime(): wspólny czas morza
+export function createRemotes(scene, events, boat, seaTime) {
   const players = new Map();
+
+  // Stan w układzie świata i z wysokością stóp. Pasażer stoi tam, gdzie teraz jest łódź, więc na niej nie drga.
+  function toWorld(s) {
+    const { x, z, vx, vz, lift } = s;
+    if (s.place === PLACE.water) return { ...s, y: Math.max(heightAt(x, z), waveHeight(x, z, seaTime()) - SWIM.depth) };
+    if (s.place !== PLACE.boat) return { ...s, y: heightAt(x, z) + lift };
+    const { yaw } = boat.state, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    return { ...s, ...boat.toWorld(x, z), y: boat.heightOf(x, HULL.deck, z) + lift, yaw: wrapAngle(s.yaw + yaw), vx: vx * cos + vz * sin, vz: vz * cos - vx * sin };
+  }
 
   function entry(id) {
     if (!players.has(id))
@@ -110,8 +124,8 @@ export function createRemotes(scene, events) {
   function place(p, dt, now, camera) {
     const t = now - NETWORK.delay, { states, viking } = p;
     while (states.length > 1 && states[1].t <= t) states.shift();
-    const [a, b] = states;
-    let { x, z, yaw, vx, vz, lift, pitch } = a;
+    const [a, b] = states.slice(0, 2).map(toWorld);
+    let { x, y, z, yaw, vx, vz, lift, pitch } = a;
     if (b) {
       const k = clamp((t - a.t) / (b.t - a.t), 0, 1);
       x = lerp(a.x, b.x, k);
@@ -120,6 +134,7 @@ export function createRemotes(scene, events) {
       vx = lerp(a.vx, b.vx, k);
       vz = lerp(a.vz, b.vz, k);
       lift = lerp(a.lift, b.lift, k);
+      y = lerp(a.y, b.y, k);
       pitch = lerp(a.pitch, b.pitch, k);
     } else {
       // Spóźniona paczka: krótko przedłużamy ruch, potem postać staje.
@@ -127,15 +142,19 @@ export function createRemotes(scene, events) {
       x += vx * ahead;
       z += vz * ahead;
       if (late > NETWORK.maxGuess) vx = vz = 0;
-      lift = Math.max(0, lift - (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
+      const fall = Math.min(Math.max(0, lift), (JUMP.gravity * (late / 1000) ** 2) / 2); // bez nowych danych nikt nie wisi w powietrzu
+      lift -= fall;
+      y -= fall;
     }
+    const { place } = a, swim = place === PLACE.water;
+    if (place === PLACE.land && (b?.place ?? place) === place) y = heightAt(x, z) + lift; // dokładnie po terenie, a nie na skróty między stanami
     const wasDead = p.dead;
-    const y = heightAt(x, z) + lift, support = supportAt(x, z, y), airborne = y - support.height > 0.04;
+    const support = supportAt(x, z, y), airborne = !swim && y - support.height > 0.04;
     Object.assign(p, { x, y, z, dead: a.pose === POSE.dead });
     if (wasDead && !p.dead) events.onRespawn(p);
     updateSwing(p, dt, now, a.pose);
     updateRoll(p, dt, a);
-    viking.root.position.set(p.x, airborne || support.object ? p.y : smoothHeightAt(x, z), p.z);
+    viking.root.position.set(p.x, airborne || support.object || swim ? p.y : smoothHeightAt(x, z), p.z);
     viking.root.rotation.y = yaw;
     viking.update(dt, {
       speed: Math.hypot(vx, vz),
@@ -143,6 +162,7 @@ export function createRemotes(scene, events) {
       facing: Boolean(p.swing) || a.pose === POSE.block,
       swing: p.swing ? swingClipTime(p.swing) : null, heavy: Boolean(p.swing?.heavy), pitch,
       blocking: a.pose === POSE.block, stunned: a.pose === POSE.stunned, dead: p.dead, roll: p.roll && p.roll.time / ROLL.duration, airborne, isProtected: a.isProtected,
+      swim, grip: boat.helmsman === p.id && place === PLACE.boat ? boat.tiller() : null,
     });
     viking.setHealth(a.hp);
     viking.fitName(camera.position.distanceTo(viking.root.position));
@@ -165,7 +185,10 @@ export function createRemotes(scene, events) {
       if (!state) return;
       const p = entry(id), last = p.states.at(-1);
       if (!last) p.firstSeen = now;
-      else if (Math.hypot(state.x - last.x, state.z - last.z) > NETWORK.jump) p.states.length = 0;
+      else {
+        const [from, to] = last.place === state.place ? [last, state] : [toWorld(last), toWorld(state)];
+        if (Math.hypot(to.x - from.x, to.z - from.z) > NETWORK.jump) p.states.length = 0;
+      }
       p.states.push({ ...state, t: now });
       if (p.states.length > NETWORK.maxStates) p.states.shift(); // w ukrytej karcie nikt ich nie zużywa
       p.lastSeen = now;
@@ -202,7 +225,10 @@ export function createRemotes(scene, events) {
     weaponOf: (id) => profileOf(players.get(id)).weapon,
     nameOf: (id) => profileOf(players.get(id)).name,
     // Ostatni stan, jaki przyszedł, bez wygładzania.
-    latest: (id) => players.get(id)?.states.at(-1) ?? null,
+    latest(id) {
+      const last = players.get(id)?.states.at(-1);
+      return last ? toWorld(last) : null;
+    },
     scores: () => visible().map((p) => {
       const { kills = 0, deaths = 0 } = p.states.at(-1) ?? {};
       return { ...profileOf(p), id: p.id, kills, deaths };

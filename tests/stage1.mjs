@@ -77,27 +77,28 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
     return result;
   };
 
-  const wallRun = simulate(() => {
+  const wallRun = simulate(async () => {
+    const { WALL } = await import('/src/config.js');
     const { player, world } = __game, beyond = () => world.beyondLimit(player.pos.x, player.pos.z);
     let maxRadius = -99, minReached = 99, minSlide = 99, deepest = 0, runs = 0;
     for (const dt of [1 / 60, 0.1])
       for (const keys of [['KeyW'], ['KeyW', 'KeyD'], ['KeyW', 'KeyA']])
         for (let i = 0; i < 72; i++) {
           const angle = (i / 72) * Math.PI * 2;
-          player.placeAt(Math.sin(angle) * 47, Math.cos(angle) * 47, angle);
-          const from = Math.atan2(player.pos.x, player.pos.z);
-          const nearPier = player.pos.x > 0 && Math.abs(player.pos.z * Math.cos(Math.PI / 8) - player.pos.x * Math.sin(Math.PI / 8)) < 20; // pomost i łódź zatrzymują idących wzdłuż granicy
+          player.placeAt(WALL.x + Math.sin(angle) * 164, WALL.z + Math.cos(angle) * 164, angle);
+          const from = Math.atan2(player.pos.x - WALL.x, player.pos.z - WALL.z);
+          player.fighter.stamina = 100; // zmęczony pływak by utonął
           keys.forEach((k) => player.keys.add(k));
           for (let t = 0; t < 2.5; t += dt) { player.update(dt); maxRadius = Math.max(maxRadius, beyond()); }
           player.keys.clear();
-          if (!nearPier) minReached = Math.min(minReached, beyond());
+          minReached = Math.min(minReached, beyond());
           deepest = Math.min(deepest, player.pos.y);
-          const turned = Math.atan2(player.pos.x, player.pos.z) - from;
-          if (keys.length > 1 && !nearPier) minSlide = Math.min(minSlide, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * 46);
+          const turned = Math.atan2(player.pos.x - WALL.x, player.pos.z - WALL.z) - from;
+          if (keys.length > 1) minSlide = Math.min(minSlide, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * WALL.radius);
           runs++;
         }
     for (let i = 0; i < 72; i++) { // bardzo mocny odrzut w stronę morza
-      const pos = { x: Math.sin(i) * 45, z: Math.cos(i) * 45 };
+      const pos = { x: WALL.x + Math.sin(i) * 150, y: 0, z: WALL.z + Math.cos(i) * 150 };
       world.moveWithCollisions(pos, Math.sin(i) * 40, Math.cos(i) * 40);
       maxRadius = Math.max(maxRadius, world.beyondLimit(pos.x, pos.z));
     }
@@ -145,7 +146,7 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
       length += Math.hypot(p.x - x, p.z - z);
       bad ||= ![p.x, p.y, p.z, c.x, c.y, c.z].every(Number.isFinite);
       maxRadius = Math.max(maxRadius, world.beyondLimit(p.x, p.z));
-      footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
+      if (!player.swimming) footError = Math.max(footError, Math.abs(p.y - world.supportAt(p.x, p.z, p.y).height));
       cameraUnder = Math.max(cameraUnder, world.heightAt(c.x, c.z) - c.y, -c.y);
       for (const o of world.obstacles) {
         overlap = Math.max(overlap, o.radius + 0.4 - Math.hypot(p.x - o.x, p.z - o.z));
@@ -157,9 +158,9 @@ await runTest(5199, async ({ browser, url, check, watch }) => {
   });
 
   const [wall, trees, wander] = await Promise.all([wallRun, treesRun, wanderRun]);
-  check('nie da się wejść na głęboką wodę', wall.maxRadius <= 0.001 && wall.minReached > -0.1 && wall.deepest < -0.7 && wall.deepest > -1.2,
-    `${wall.runs} prób i 72 odrzuty, najdalej ${wall.maxRadius.toFixed(4)} m od granicy, dno ${wall.deepest.toFixed(2)} m`);
-  check('wzdłuż granicy można się ślizgać', wall.minSlide > 3, `co najmniej ${wall.minSlide.toFixed(1)} m wzdłuż granicy w 2,5 s`);
+  check('nie da się wypłynąć za ścianę', wall.maxRadius <= 0.001 && wall.minReached > -0.1 && wall.deepest < -1 && wall.deepest > -1.6,
+    `${wall.runs} prób i 72 odrzuty, najdalej ${wall.maxRadius.toFixed(4)} m od granicy, stopy ${wall.deepest.toFixed(2)} m`);
+  check('wzdłuż ściany można się ślizgać', wall.minSlide > 2, `co najmniej ${wall.minSlide.toFixed(1)} m wzdłuż ściany w 2,5 s`);
   check('nie da się wejść w drzewo ani kamień', trees.overlap < 0.001 && trees.touched > trees.runs * 0.95,
     `${trees.count} przeszkód, ${trees.runs} prób, ${trees.touched} zakończonych dotknięciem, największe wejście ${(trees.overlap * 1000).toFixed(2)} mm`);
   check('5 minut losowego biegania', !wander.bad && wander.maxRadius <= 0.001 && wander.overlap < 0.001 && wander.footError < 1e-6,

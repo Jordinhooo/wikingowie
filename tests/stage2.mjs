@@ -210,11 +210,11 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
     const page = await open(await browser.newContext(), base);
     await join(page, 'Test', 0, 'SMIECI');
     const result = await page.evaluate(async () => {
-      const { remotes, scene } = __game, good = [1, 2, 0.5, 0, 0, 0, 100, 100, 0, 0, 0, 0.2];
+      const { remotes, scene } = __game, good = [1, 2, 0.5, 0, 0, 0, 100, 100, 0, 0, 0, 0.2, 0];
       const frame = () => new Promise((r) => setTimeout(r, 120));
       const change = (i, v) => good.map((old, k) => (k === i ? v : old));
       const bad = [null, undefined, 5, 'tekst', {}, [], good.slice(1), [...good, 1], change(0, NaN), change(1, Infinity), change(0, '1'),
-        change(0, 500), change(3, 9999), change(6, -5), change(6, 1e9), change(2, null), change(5, 7), change(10, -1), change(10, 50), change(11, 3), { length: 12 }];
+        change(0, 500), change(3, 9999), change(6, -5), change(6, 1e9), change(2, null), change(5, 7), change(10, -1), change(10, 50), change(11, 3), change(12, 3), change(12, 0.5), change(12, '1'), change(12, 1).with(0, 5), { length: 13 }];
       bad.forEach((data, i) => remotes.receive(`zly${i}`, data));
       [null, 7, 'x', { name: 5, color: 'red' }, { name: {}, color: -1, hair: 99, skin: '1' }].forEach((p, i) => remotes.setProfile(`zly${i}`, p));
       await frame();
@@ -272,7 +272,7 @@ await runTest(5210, async ({ browser, url, check, watch }) => {
       const t = performance.now() / 1000;
       for (let i = 0; i < 7; i++) {
         const a = t * 0.9 + (i / 7) * Math.PI * 2, r = 3.6;
-        remotes.receive(`p${i}`, [Math.sin(a) * r, Math.cos(a) * r, a + Math.PI / 2, Math.cos(a) * r * 0.9, -Math.sin(a) * r * 0.9, 0, 100, 100, 0, 0, 0, 0]);
+        remotes.receive(`p${i}`, [Math.sin(a) * r, Math.cos(a) * r, a + Math.PI / 2, Math.cos(a) * r * 0.9, -Math.sin(a) * r * 0.9, 0, 100, 100, 0, 0, 0, 0, 0]);
       }
     };
     setInterval(send, 50);

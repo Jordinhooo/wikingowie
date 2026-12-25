@@ -561,7 +561,7 @@ await runTest(5230, async ({ browser, url, check, watch }) => {
       for (let i = 0; i < 7; i++) {
         const angle = t * 0.9 + (i / 7) * Math.PI * 2, r = 3.4, id = `p${i}`, jump = (t + i * 0.4) % 2;
         const lift = i % 2 && jump < 0.69 ? 6.93 * jump - 10 * jump * jump : 0;
-        remotes.receive(id, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.9, -Math.sin(angle) * r * 0.9, i === 6 ? 1 : 0, 20 + ((n + i * 13) % 80), 100, i, 1, Math.max(0, lift), 0]);
+        remotes.receive(id, [Math.sin(angle) * r, Math.cos(angle) * r, angle + Math.PI / 2, Math.cos(angle) * r * 0.9, -Math.sin(angle) * r * 0.9, i === 6 ? 1 : 0, 20 + ((n + i * 13) % 80), 100, i, 1, Math.max(0, lift), 0, 0]);
         if ((n + i * 4) % 24 === 0) handleEvent(id, { t: 'windup', heavy: i % 2 === 0 });
         if ((n + i * 4) % 24 === 8) handleEvent(id, { t: 'strike', heavy: i % 2 === 0 });
         if ((n + i * 5) % 23 === 0) handleEvent(id, { t: 'hurt', by: 'x', dmg: 15, blocked: i % 3 === 0, broken: false });

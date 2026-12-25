@@ -1,10 +1,11 @@
 // Własna postać: klawisze, mysz, ruch z kolizjami, skok, ciosy i blok, miejsce startu i kamera zza pleców.
 import * as THREE from 'three';
 import { attackOf, createFighter, swingClipTime } from './combat.js';
-import { CAMERA, JUMP, PLAYER, ROLL, SPAWN } from './config.js';
-import { clearDistance, heightAt, insideSolid, moveWithCollisions, overlapsObject, shorePoint, smoothHeightAt, supportAt } from './world.js';
+import { BOAT, CAMERA, JUMP, PLAYER, ROLL, SPAWN, SWIM } from './config.js';
+import { HULL, halfBeam, sheer } from './sailing.js';
+import { clearDistance, heightAt, insideSolid, moveWithCollisions, overlapsObject, shorePoint, smoothHeightAt, supportAt, waveHeight } from './world.js';
 
-const { clamp, damp } = THREE.MathUtils;
+const { clamp, damp, lerp } = THREE.MathUtils;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const round2 = (v) => Math.round(v * 100) / 100;
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
@@ -38,8 +39,9 @@ export function pickSpawn(others) {
 }
 
 // events: { getOthers(): [{ x, z }] żywych graczy, onWindup(heavy), onStrike(heavy, power): cios wyprowadzony albo strzał,
-//   onHit(heavy, attack): chwila trafienia, onCancel(), onTired(), onRespawn() }
-export function createPlayer(viking, camera, canvas, events) {
+//   onHit(heavy, attack): chwila trafienia, onCancel(), onTired(), onRespawn(), onDrown() }
+// boat: łódź z boat.js, seaTime(): wspólny czas morza
+export function createPlayer(viking, camera, canvas, events, boat, seaTime) {
   const pos = new THREE.Vector3(), vel = { x: 0, z: 0 }, view = { yaw: 0, pitch: CAMERA.startPitch };
   const keys = new Set(), head = new THREE.Vector3(), pivot = new THREE.Vector3(), target = new THREE.Vector3(), fighter = createFighter();
   const back = new THREE.Vector3(), right = new THREE.Vector3();
@@ -50,6 +52,9 @@ export function createPlayer(viking, camera, canvas, events) {
   let rolling = null; // { yaw, done: przebyta część drogi 0-1 }
   let relock = 0; // zegar ponownej próby złapania myszy
   let queued = null; // atak wciśnięty w trakcie przewrotu: { button, heavy, held }
+  let swimming = false;
+  let aboard = null; // miejsce na łodzi { x, z, up, yaw: kierunek łodzi }, dzięki niemu pasażer płynie razem z nią
+  let helm = false, climbing = null; // trzyma ster albo wchodzi z wody na pokład: { x, z, up, time, to }
   let settled = 1; // 0-1, jak bardzo postać rysujemy na wygładzonym terenie
 
   function placeAt(x, z, yaw = view.yaw) {
@@ -59,7 +64,9 @@ export function createPlayer(viking, camera, canvas, events) {
     vel.x = vel.z = riseSpeed = 0;
     grounded = true;
     onObject = false;
-    rolling = null;
+    rolling = aboard = climbing = null;
+    swimming = false;
+    leaveHelm();
     view.yaw = bodyYaw = yaw;
     head.set(pos.x, pos.y + CAMERA.height, pos.z);
     cameraDistance = cameraReach = zoom;
@@ -81,8 +88,12 @@ export function createPlayer(viking, camera, canvas, events) {
     });
   }
 
+  // W wodzie, przy sterze i przy wchodzeniu na łódź ręce są zajęte: bez ataku, bloku, skoku i przewrotu.
+  const handsBusy = () => swimming || helm || climbing !== null;
+
   // Zamach trwa, dopóki trzymany jest ten sam przycisk, który go zaczął.
   function pressAttack(button, heavy) {
+    if (handsBusy()) return;
     if (fighter.roll !== null) return void (queued = { button, heavy, held: true });
     const result = fighter.startWindup(heavy);
     if (result === 'started') {
@@ -108,7 +119,7 @@ export function createPlayer(viking, camera, canvas, events) {
   }
 
   function jump() {
-    if (!grounded) return;
+    if (!grounded || handsBusy()) return;
     const result = fighter.startJump();
     if (result === 'tired') events.onTired();
     if (result !== 'started') return;
@@ -126,7 +137,7 @@ export function createPlayer(viking, camera, canvas, events) {
   }
 
   function roll() {
-    if (!grounded) return;
+    if (!grounded || handsBusy()) return;
     const { winding } = fighter, result = fighter.startRoll();
     if (result === 'tired') events.onTired();
     if (result !== 'started') return;
@@ -150,6 +161,8 @@ export function createPlayer(viking, camera, canvas, events) {
     if (MOVE_KEYS.includes(e.code)) keys.add(e.code);
     if (e.code === 'Space') e.preventDefault(); // inaczej spacja naciska ostatnio kliknięty przycisk
     if (e.repeat) return; // przytrzymany klawisz nie powtarza skoku ani zamachu
+    if (helm && e.code === 'KeyW') boat.shiftGear(1);
+    if (helm && e.code === 'KeyS') boat.shiftGear(-1);
     if (e.code === 'Space') jump();
     if (ROLL_KEYS.includes(e.code)) roll();
     if (WALK_KEYS.includes(e.code)) walking = !walking;
@@ -224,10 +237,85 @@ export function createPlayer(viking, camera, canvas, events) {
     }
   }
 
-  // Stopy trzymają się terenu albo przedmiotu, w powietrzu działa grawitacja, a za krawędzią przedmiotu się spada.
+  // ---------- łódź ----------
+
+  function leaveHelm() {
+    if (!helm) return;
+    helm = false;
+    boat.dropHelm();
+  }
+
+  // Co da się teraz zrobić przy łodzi: 'helm' chwycić ster, 'taken' ster trzyma ktoś inny, 'climb' wejść z wody, 'leave' puścić ster albo null.
+  function boatAction() {
+    if (fighter.dead || climbing || !grounded) return null;
+    if (helm) return 'leave';
+    if (aboard) {
+      const place = boat.helmPlace();
+      if (Math.hypot(pos.x - place.x, pos.z - place.z) > BOAT.helm.reach) return null;
+      return boat.helmsman === null ? 'helm' : 'taken';
+    }
+    return pos.y < 0.3 && boat.distanceTo(pos) < BOAT.climbReach ? 'climb' : null;
+  }
+
+  function useBoat() {
+    const action = boatAction();
+    if (action === 'leave') leaveHelm();
+    if (action === 'helm' && boat.takeHelm()) {
+      cancelAttack();
+      fighter.dropGuard();
+      rolling = null;
+      helm = moved = true;
+    }
+    if (action === 'climb') climb();
+    return action;
+  }
+
+  // Wejście z wody: najbliższe wolne miejsce za burtą.
+  function climb() {
+    const from = boat.toLocal(pos.x, pos.z), z = clamp(from.z, -BOAT.deckEnd + 0.4, BOAT.deckEnd - 0.4), side = Math.sign(from.x) || 1;
+    const spot = boat.toWorld(side * (halfBeam(z / HULL.half) - BOAT.bodyRadius - 0.05), z);
+    spot.y = boat.heightOf(from.x, HULL.deck, z);
+    moveWithCollisions(spot, 0, 0); // między ławki, a nie w ławkę
+    climbing = { ...from, up: pos.y - boat.heightOf(from.x, 0, from.z), time: 0, to: boat.toLocal(spot.x, spot.z), rail: sheer(z / HULL.half) };
+    cancelAttack();
+    swimming = false;
+    moved = true;
+  }
+
+  function updateClimb(dt) {
+    const { x, z, up, to, rail } = climbing, k = Math.min(1, (climbing.time += dt) / BOAT.climbTime), over = Math.min(1, k * 1.7), across = clamp((k - 0.3) / 0.7, 0, 1);
+    const place = { x: lerp(x, to.x, across), z: lerp(z, to.z, across) };
+    const height = k < 0.6 ? lerp(up, rail + 0.1, over * (2 - over)) : lerp(rail + 0.1, HULL.deck, ((k - 0.6) / 0.4) ** 2);
+    const at = boat.toWorld(place.x, place.z);
+    pos.set(at.x, boat.heightOf(place.x, height, place.z), at.z);
+    bodyYaw = turnTowards(bodyYaw, boat.state.yaw + Math.atan2(to.x - x, to.z - z), 12, dt);
+    grounded = onObject = k === 1;
+    riseSpeed = vel.x = vel.z = 0;
+    aboard = {};
+    if (k === 1) climbing = null;
+  }
+
+  // Łódź przesunęła się i obróciła, więc pasażer, jego kamera i kierunek razem z nią.
+  function rideBoat() {
+    if (!aboard) return;
+    const { x, z } = boat.toWorld(aboard.x, aboard.z), turned = wrapAngle(boat.state.yaw - aboard.yaw), sin = Math.sin(turned), cos = Math.cos(turned);
+    pos.set(x, boat.heightOf(aboard.x, aboard.up, aboard.z), z);
+    view.yaw = wrapAngle(view.yaw + turned);
+    bodyYaw = wrapAngle(bodyYaw + turned);
+    if (rolling) rolling.yaw += turned;
+    [vel.x, vel.z] = [vel.x * cos + vel.z * sin, vel.z * cos - vel.x * sin];
+  }
+  function rememberPlace() {
+    if (!aboard) return;
+    const { x, z } = boat.toLocal(pos.x, pos.z);
+    aboard = { x, z, up: pos.y - boat.heightOf(x, 0, z), yaw: boat.state.yaw };
+  }
+
+  // Stopy trzymają się terenu, przedmiotu albo wody, w powietrzu działa grawitacja, a za krawędzią przedmiotu się spada.
   function updateHeight(dt) {
-    const { height: ground, object } = supportAt(pos.x, pos.z, pos.y);
-    if (grounded && onObject && !object && ground < pos.y - 0.05) {
+    const { height, object } = supportAt(pos.x, pos.z, pos.y), water = waveHeight(pos.x, pos.z, seaTime()) - SWIM.depth;
+    const floats = !object && height < water + (swimming ? SWIM.leave : 0), ground = floats ? Math.max(height, water) : height;
+    if (grounded && onObject && ground < pos.y - (object ? 0.2 : 0.05)) {
       grounded = false;
       riseSpeed = 0;
     }
@@ -236,12 +324,23 @@ export function createPlayer(viking, camera, canvas, events) {
       if (rise > 0 && insideSolid(pos.x, pos.y + rise + JUMP.headRoom, pos.z, 0.1)) riseSpeed = 0; // głowa pod dachem
       else pos.y += rise;
       riseSpeed -= JUMP.gravity * dt;
-      if (pos.y > ground) return;
+      if (pos.y > ground) {
+        swimming = false;
+        if (aboard && boat.distanceTo(pos) > 0.5) aboard = null;
+        return;
+      }
       grounded = true;
       riseSpeed = 0;
     }
     onObject = Boolean(object);
     pos.y = ground;
+    aboard = object === boat.deck ? aboard ?? {} : null;
+    if (floats && !swimming) {
+      cancelAttack();
+      fighter.dropGuard();
+      rolling = null;
+    }
+    swimming = floats;
   }
 
   // Jaka część wstawania po przewrocie już minęła, 0 w trakcie obrotu.
@@ -268,6 +367,7 @@ export function createPlayer(viking, camera, canvas, events) {
   }
 
   // Czy postać trzyma się kierunku kamery: od początku zamachu do końca ciosu, w bloku i przy łuku.
+  const turnTowards = (yaw, goal, speed, dt) => wrapAngle(yaw + wrapAngle(goal - yaw) * (1 - Math.exp(-speed * dt)));
   const acting = () => !fighter.dead && !fighter.stunned && (fighter.swing !== null || fighter.blocking);
 
   // W akcji postać szybko staje przodem tam, gdzie kamera. Poza nią obraca się w stronę marszu, a stojąc zostaje, jak stała.
@@ -281,7 +381,27 @@ export function createPlayer(viking, camera, canvas, events) {
     bodyYaw = wrapAngle(bodyYaw + clamp(step, -PLAYER.turnLimit * dt, PLAYER.turnLimit * dt));
   }
 
+  // Sternik stoi przy rumplu i patrzy w stronę dziobu.
+  function standAtHelm(dt) {
+    const { x, z } = boat.helmPlace(), share = 1 - Math.exp(-12 * dt);
+    pos.set(lerp(pos.x, x, share), boat.helmHeight, lerp(pos.z, z, share));
+    bodyYaw = turnTowards(bodyYaw, boat.state.yaw, 10, dt);
+    vel.x = vel.z = riseSpeed = 0;
+    grounded = onObject = true;
+    aboard = {};
+  }
+
   function updateMovement(dt) {
+    if (helm && (fighter.dead || !boat.steering)) leaveHelm(); // także gdy ktoś inny chwycił ster w tej samej chwili
+    if (climbing && fighter.dead) climbing = null;
+    if (climbing) updateClimb(dt);
+    else if (helm) standAtHelm(dt);
+    else walk(dt);
+    rememberPlace();
+    showBody(dt);
+  }
+
+  function walk(dt) {
     if (rolling && fighter.dead) rolling = null;
     sliding = (!grounded && riseSpeed < 0) || overlapsObject(pos); // zsuwanie trwa też chwilę po lądowaniu i przy zejściu po zboczu obok kamienia
     const falling = sliding, fromX = pos.x, fromZ = pos.z, inRoll = rolling;
@@ -290,8 +410,8 @@ export function createPlayer(viking, camera, canvas, events) {
       moveWithCollisions(pos, step.x, step.z, falling);
       if (fighter.roll === null) rolling = null;
     } else {
-      const direction = wantedDirection(), pace = (walking ? PLAYER.walkSpeed : PLAYER.runSpeed) * fighter.speedFactor;
-      const speed = acting() ? Math.min(pace, PLAYER.walkSpeed) : pace; // zwrócona do przeciwnika postać tylko chodzi
+      const direction = wantedDirection(), pace = (walking ? PLAYER.walkSpeed : PLAYER.runSpeed) * fighter.speedFactor, limit = swimming ? SWIM.speed : acting() ? PLAYER.walkSpeed : pace; // zwrócona do przeciwnika postać tylko chodzi
+      const speed = Math.min(pace, limit);
       if (direction) moved = true;
       steer((direction?.x ?? 0) * speed, (direction?.z ?? 0) * speed, dt);
       moveWithCollisions(pos, vel.x * dt, vel.z * dt, falling);
@@ -310,16 +430,21 @@ export function createPlayer(viking, camera, canvas, events) {
       vel.x *= share;
       vel.z *= share;
     }
+  }
+
+  const onLand = () => grounded && !onObject && !swimming;
+  function showBody(dt) {
     const { swing } = fighter;
-    settled = clamp(settled + (grounded && !onObject ? dt : -dt) / 0.1, 0, 1);
+    settled = clamp(settled + (onLand() ? dt : -dt) / 0.1, 0, 1);
     viking.root.position.copy(pos);
-    viking.root.position.y += (smoothHeightAt(pos.x, pos.z) - pos.y) * (grounded && !onObject ? settled : 0);
+    viking.root.position.y += (smoothHeightAt(pos.x, pos.z) - pos.y) * (onLand() ? settled : 0);
     viking.root.rotation.y = bodyYaw;
     viking.update(dt, {
       speed: Math.hypot(vel.x, vel.z),
       moveAngle: wrapAngle(Math.atan2(vel.x, vel.z) - bodyYaw), facing: acting(),
       swing: swing ? swingClipTime(swing) : null, heavy: Boolean(swing?.heavy), pitch: view.pitch,
       blocking: fighter.blocking, stunned: fighter.stunned, dead: fighter.dead, roll: rolling ? fighter.roll : null, airborne: !grounded, isProtected: fighter.protected,
+      swim: swimming, grip: helm ? boat.tiller() : null,
     });
   }
 
@@ -327,7 +452,7 @@ export function createPlayer(viking, camera, canvas, events) {
     const comeBack = (value, free) => Math.min(free, damp(value, free, CAMERA.returnSpeed, dt)); // przy drzewie od razu bliżej, potem płynnie z powrotem
     const lastReach = cameraReach;
     cameraReach = damp(cameraReach, fighter.weapon === 'bow' && fighter.winding ? Math.min(zoom, CAMERA.aimDistance) : zoom, CAMERA.zoomSpeed, dt);
-    head.set(pos.x, damp(head.y, (grounded && !onObject ? smoothHeightAt(pos.x, pos.z) : pos.y) + CAMERA.height, 14, dt), pos.z);
+    head.set(pos.x, damp(head.y, (onLand() ? smoothHeightAt(pos.x, pos.z) : pos.y) + CAMERA.height, 14, dt), pos.z);
     right.set(-Math.cos(view.yaw), 0, Math.sin(view.yaw));
     pivot.copy(head);
     while (pivot.y > pos.y + 0.8 && insideSolid(pivot.x, pivot.y, pivot.z, 0.15)) pivot.y -= 0.05; // głowa pod belką albo dachem
@@ -349,6 +474,13 @@ export function createPlayer(viking, camera, canvas, events) {
     set zoom(value) { zoom = value; },
     // Dokąd zwrócona jest postać. Kierunek kamery to view.yaw.
     get bodyYaw() { return bodyYaw; },
+    get swimming() { return swimming; },
+    get aboard() { return aboard !== null; },
+    get steering() { return helm; },
+    get climbing() { return climbing !== null; },
+    boatAction, useBoat,
+    // Ster z klawiszy: 1 w lewo, -1 w prawo.
+    get rudder() { return helm ? keys.has('KeyA') - keys.has('KeyD') : 0; },
     get walking() { return walking; },
     set walking(value) { walking = value; },
     // Szybkie kliknięcie: cios wychodzi sam po najkrótszym zamachu.
@@ -394,15 +526,27 @@ export function createPlayer(viking, camera, canvas, events) {
       cancelAttack();
       fighter.bounceOff(heavy, dx, dz);
     },
-    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch]
-    snapshot: () => [
-      ...[pos.x, pos.z, bodyYaw, vel.x, vel.z].map(round2),
-      fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths,
-      round2(Math.max(0, pos.y - heightAt(pos.x, pos.z))), round2(view.pitch),
-    ],
+    // [x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch, place]
+    // place: 0 ląd i powietrze, 1 łódź, 2 woda. Na łodzi miejsce, kierunek i prędkość są liczone względem niej.
+    snapshot() {
+      let { x, z } = pos, { x: vx, z: vz } = vel, yaw = bodyYaw, lift = Math.max(0, pos.y - heightAt(x, z)), place = 0;
+      if (aboard) {
+        const sin = Math.sin(boat.state.yaw), cos = Math.cos(boat.state.yaw);
+        ({ x, z } = boat.toLocal(x, z));
+        [vx, vz, yaw] = [vx * cos - vz * sin, vx * sin + vz * cos, wrapAngle(yaw - boat.state.yaw)];
+        [lift, place] = [pos.y - boat.heightOf(x, HULL.deck, z), 1];
+      } else if (swimming) [lift, place] = [0, 2];
+      return [
+        ...[x, z, yaw, vx, vz].map(round2),
+        fighter.anim, Math.ceil(fighter.health), Math.floor(fighter.stamina), fighter.kills, fighter.deaths, round2(lift), round2(view.pitch), place,
+      ];
+    },
     update(dt) {
-      const { released, hit, respawned } = fighter.update(dt, { block: blockHeld, holding: heldBy !== null, grounded });
+      rideBoat();
+      const swim = !swimming ? 0 : wantedDirection() ? SWIM.staminaMoving : SWIM.staminaIdle;
+      const { released, hit, respawned, drowned } = fighter.update(dt, { block: blockHeld && !handsBusy(), holding: heldBy !== null, grounded, swim });
       startQueued();
+      if (drowned) events.onDrown();
       if (respawned) events.onRespawn();
       if (released) events.onStrike(released.heavy, released.power);
       updateMovement(dt);

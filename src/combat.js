@@ -1,6 +1,6 @@
 // Zasady walki: zamach i cios, blok, stamina, ogłuszenie, śmierć i sprawdzanie zdarzeń z sieci.
 // Bez grafiki i bez three, dzięki czemu testy liczą te zasady wprost.
-import { ANIMATION, ARROW, COMBAT, JUMP, PLAYER, ROLL, WEAPONS } from './config.js';
+import { ANIMATION, ARROW, COMBAT, JUMP, PLAYER, ROLL, SWIM, WEAPONS } from './config.js';
 
 export const POSE = { free: 0, block: 1, stunned: 2, dead: 3, windupLight: 4, windupHeavy: 5, roll: 6 };
 export const PROTECTED = 8; // dodawane do pozy, gdy postać jest nietykalna
@@ -58,6 +58,15 @@ export function createFighter() {
     pushZ += dz * distance * COMBAT.pushFade;
   }
 
+  function die() {
+    fighter.health = 0;
+    fighter.deaths++;
+    deadLeft = COMBAT.respawnTime;
+    stunLeft = 0;
+    rollTime = swing = null;
+    blocking = false;
+  }
+
   function respawn() {
     fighter.health = PLAYER.health;
     fighter.stamina = PLAYER.stamina;
@@ -109,6 +118,12 @@ export function createFighter() {
       return 'started';
     },
 
+    // W wodzie i przy sterze nie ma bloku, przewrotu ani zaczętego ciosu.
+    dropGuard() {
+      swing = rollTime = null;
+      blocking = false;
+    },
+
     // Opuszcza miecz bez ciosu. Wyprowadzonego ciosu nie da się już cofnąć.
     cancelWindup() {
       if (!winding()) return false;
@@ -136,9 +151,10 @@ export function createFighter() {
       return 'started';
     },
 
-    // released: { heavy, power } i hit: { heavy } w chwili wyprowadzenia ciosu i w chwili trafienia, respawned: true w chwili odrodzenia
-    update(dt, { block = false, holding = false, grounded = true } = {}) {
-      const result = { released: null, hit: null, respawned: false };
+    // released: { heavy, power } i hit: { heavy } w chwili wyprowadzenia ciosu i w chwili trafienia, respawned: true w chwili odrodzenia, drowned: true w chwili utonięcia
+    // swim: ile staminy na sekundę zabiera pływanie, 0 poza wodą. Bez staminy ubywa życia.
+    update(dt, { block = false, holding = false, grounded = true, swim = 0 } = {}) {
+      const result = { released: null, hit: null, respawned: false, drowned: false };
       if (deadLeft > 0) {
         deadLeft -= dt;
         if (deadLeft <= 0) {
@@ -172,6 +188,20 @@ export function createFighter() {
         }
       }
 
+      if (swim > 0) {
+        fighter.stamina = Math.max(0, fighter.stamina - swim * dt);
+        sinceSpend = 0;
+        if (fighter.stamina === 0) {
+          sinceHurt = 0;
+          fighter.health = Math.max(0, fighter.health - SWIM.drown * dt);
+          if (fighter.health === 0) {
+            die();
+            result.drowned = true;
+            return result;
+          }
+        }
+      }
+
       blocking = block && grounded && !swing && rollTime === null && stunLeft === 0 && !WEAPONS[weapon].shot;
       if (!winding() && sinceSpend > COMBAT.staminaDelay)
         fighter.stamina = Math.min(PLAYER.stamina, fighter.stamina + (blocking ? COMBAT.staminaRegenBlocking : COMBAT.staminaRegen) * dt);
@@ -196,12 +226,8 @@ export function createFighter() {
       if (!blocked) shove(dx, dz, attack.push); // blokujący stoi, odrzuci się atakujący
       const killed = fighter.health === 0;
       if (broken) stunLeft = COMBAT.stun;
-      if (killed) {
-        fighter.deaths++;
-        deadLeft = COMBAT.respawnTime;
-        stunLeft = 0;
-      }
-      if (broken || killed) {
+      if (killed) die();
+      if (broken) {
         rollTime = null;
         swing = null;
         blocking = false;

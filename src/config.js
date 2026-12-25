@@ -6,7 +6,6 @@ export const WORLD = {
   seed: 7341, // zmiana ziarna = inna mapa u wszystkich graczy
   shallow: { width: 4, depth: 0.6, slope: 20 }, // płycizna przy brzegu, a za nią zbocze do seaDepth
   seaDepth: 4,
-  wadeDepth: 1, // głębiej nie da się wejść
   terrainMargin: 32, // tyle metrów dna wokół wyspy należy do siatki terenu
   cell: 1.6, // bok trójkąta terenu
   smoothRadius: 0.45, // z takiego koła uśrednia się wysokość, na której rysujemy postać
@@ -124,17 +123,79 @@ export const VILLAGE = {
 // Pomost na przedłużeniu ścieżki. start i end: metry od środka wyspy.
 export const PIER = { seed: 78, start: 38.6, end: 46.5, width: 2.1, top: 0.8 };
 
-// Łódź stoi burtą do końca pomostu.
+// Łódź. Na początku stoi burtą do końca pomostu. Miejsca na łodzi: x w stronę lewej burty, z w stronę dziobu.
 export const BOAT = {
-  distance: 48.9,
-  x: 0.4,
-  turn: 100 * DEGREES,
+  seed: 79,
+  distance: 48.15, // od środka wyspy
+  x: 0.3,
+  turn: 95 * DEGREES,
   mast: 6.2,
   yard: 4.4,
   sailTop: 5.7,
   sailBottom: 2,
-  brace: -52 * DEGREES, // obrót żagla wokół masztu
-  moorings: [[2.6, 0.95, 5.1], [-2.4, 0.95, 5.3]], // gdzie cumy dochodzą do burty, liczone od środka pomostu
+  braceMax: 60 * DEGREES, // największy obrót żagla wokół masztu
+  sailSpeed: 2.2, // jak szybko żagiel się rozwija (1/s)
+  benches: [2.85, 1.75, -1.75],
+  aisle: 0.62, // połowa przejścia między ławkami
+  oars: [-1.1, 0.2, 1.1],
+  strokes: 0.5, // ruchów wiosłami na sekundę
+  moorings: [[2.6, 0.95, 4.5], [-2.4, 0.95, 4.7]], // gdzie cumy dochodzą do burty, liczone od środka pomostu
+  sway: 1.5, // przechyły mocniejsze niż z samych fal
+
+  // Biegi: wstecz, stop, wiosła, pół żagla, pełny żagiel. speed: najwyższa prędkość, sail: ile żagla jest rozwinięte.
+  gears: [
+    { name: 'Wstecz', speed: -1.6 }, { name: 'Stop', speed: 0 }, { name: 'Wiosła', speed: 2.4 },
+    { name: 'Pół żagla', speed: 4.6, sail: 0.5 }, { name: 'Pełny żagiel', speed: 7.5, sail: 1 },
+  ],
+  push: 0.42, // jak szybko łódź dochodzi do prędkości biegu (1/s)
+  drag: 0.3, // jak szybko zwalnia bez napędu
+  sideDrag: 1.6, // jak szybko gaśnie ruch bokiem
+  turnRate: 0.5, // najszybszy skręt (rad/s)
+  turnPush: 1.3, // jak szybko łódź zaczyna i kończy skręcać (1/s)
+  turnSpeed: 3, // od tej prędkości ster działa w pełni
+  oarTurn: 0.45, // na wiosłach nawet w miejscu działa taka część steru
+  rudderSpeed: 1.8, // jak szybko wychyla się ster i wraca na środek
+  rudderTurn: 0.5,
+  maxSpeed: 12, // szybsze stany z sieci odrzucamy
+  step: 1 / 60, // najdłuższy krok obliczeń
+  draught: 0.55, // płycej łódź staje na dnie, ok. 3,7 m od linii wody
+  inertia: 7, // im więcej, tym słabiej uderzenie obraca łódź
+
+  rudder: [-0.95, 1.15, -3.3], // oś steru
+  tiller: [0.58, 0.12, 0.5], // koniec rumpla względem osi
+  helm: { x: 0, z: -3, reach: 1.3 }, // miejsce sternika i z jak daleka można chwycić ster
+  railWidth: 0.25, // na tak szerokiej burcie można stanąć
+  bodyRadius: 0.25, // tyle od burty i masztu trzyma się ktoś na pokładzie
+  mastRadius: 0.11,
+  deckEnd: 3.7, // dalej w stronę dziobu i rufy jest za wąsko, żeby stać
+  climbReach: 1.4, // z takiej odległości od burty można wejść z wody
+  climbTime: 0.5,
+
+  // Kto liczy łódź. Czasy w sekundach.
+  goneTime: 0.3, // tyle po wyjściu z gry łódź czeka na nowego gracza
+  silentTime: 3, // tyle bez wiadomości od gracza, który ją liczył
+  rankTime: 0.8, // o tyle dłużej czeka każdy następny w kolejce
+  restInterval: 0.5, // stojąca łódź przypomina o sobie rzadziej
+  maxGuess: 400, // ms, jak długo przedłużać ruch bez nowych danych
+  blend: 5, // jak szybko znika różnica po zmianie gracza (1/s)
+};
+
+// Wiatr. swings: wahania kierunku [wychylenie w radianach, okres w sekundach]. Najszybciej zmienia się o ok. 1,6° na sekundę.
+export const WIND = {
+  start: 15 * DEGREES,
+  swings: [[2.4, 1100], [1.5, 640]],
+  side: 0.65, // siła żagla przy wietrze z boku
+  deadAngle: 135 * DEGREES, // od takiego kąta między kursem a wiatrem żagiel nie działa
+};
+
+// Pływanie
+export const SWIM = {
+  depth: 1.3, // tak głęboko pod wodą są stopy, a gdy dno jest niżej, postać płynie
+  leave: 0.08, // o tyle płycej musi być, żeby znów stanęła na dnie
+  speed: 2.1,
+  staminaMoving: 4, // na sekundę
+  staminaIdle: 2,
+  drown: 4, // życie na sekundę bez staminy
 };
 
 // Góry za niewidzialną ścianą. Kąty w stopniach (0 = wschód, 90 = południe), odległość od środka ściany i wysokość w metrach.
@@ -304,7 +365,7 @@ export const NETWORK = {
   maxGuess: 100, // ms, jak długo przedłużać ruch bez nowych danych
   jump: 5, // metry, większy skok przestawia postać od razu
   maxSpeed: 25, // szybsze stany odrzucamy jako błędne
-  maxHeight: 4, // wyżej nad ziemią nikt nie doskoczy
+  maxHeight: 8, // wyżej nad dnem morza nikt nie doskoczy
   maxStates: 40,
   hitSlack: 3, // metry ponad zasięg ciosu, na ruch obu graczy w czasie opóźnienia sieci
   hitRate: 0.5, // ciosy jednego gracza częściej niż co tę część trwania ataku są odrzucane
@@ -425,6 +486,9 @@ export const ANIMATION = {
     // Przyklęk: wysokość bioder, zgięcie [uda, łydki] nogi z przodu i klęczącej, pochylenie tułowia i głowy.
     // from: część obrotu, od której się zaczyna, hold: część wstawania, przez którą postać jeszcze klęczy.
     kneel: { hips: 0.48, front: [-1.55, 1.55], back: [0.15, 1.4], lean: 0.28, head: -0.3, from: 0.7, hold: 0.12 } },
+  // Pływanie: pochylenie w ruchu i w miejscu, ruchy rąk na sekundę w miejscu i w ruchu, siła nóg, ułożenie rąk w miejscu [w przód, na bok].
+  // center: wysokość klatki piersiowej, wokół której kładzie się ciało, deadRise: o tyle unosi się ciało na wodzie.
+  swim: { blendTime: 0.3, tilt: 1.2, still: 0.15, strokes: [0.45, 0.85], kick: 0.3, scull: [0.9, 0.7], center: 1.35, deadRise: 0.95 },
   // Skok: obroty uda i łydki w powietrzu (radiany), ugięcie kolan przy lądowaniu
   jump: { blendTime: 0.1, left: [-1.05, 1.45], right: [-0.4, 1.1], landTime: 0.24, landBend: 0.65, boneLength: 0.33 },
 };

@@ -1,5 +1,5 @@
 // Menu, zaproszenia, podpowiedzi i komunikaty. Teksty od graczy trafiają na stronę tylko przez textContent.
-import { PLAYER, WEAPONS } from './config.js';
+import { BOAT, PLAYER, WEAPONS, WIND } from './config.js';
 import { HAIR_COLORS, PLAYER_COLORS, SKIN_COLORS } from './lowpoly.js';
 import { MAX_PLAYERS } from './net.js';
 import { cleanName, parseLook } from './remote.js';
@@ -236,6 +236,8 @@ export function createUI(actions, { volume, muted }) {
   $('#resume').addEventListener('click', () => actions.onResume());
   $('#leave').addEventListener('click', () => actions.onLeave());
 
+  $('#gears').replaceChildren(...[...BOAT.gears].reverse().map(({ name }) => make('li', name)));
+
   return {
     get menuOpen() { return !menu.hidden; },
     get panelSize() { return { width: menu.offsetWidth, height: menu.offsetHeight }; },
@@ -287,6 +289,21 @@ export function createUI(actions, { volume, muted }) {
         bar.lastElementChild.textContent = value;
       }
     },
+    // Panel łodzi: gear to numer biegu, angle: dokąd wieje wiatr względem dziobu, power: siła żagla 0-1. Albo null poza łodzią.
+    setBoat(state) {
+      $('#boat').hidden = !state;
+      if (!state) return;
+      const { gear, angle, power } = state, degrees = Math.round((-angle * 180) / Math.PI);
+      if ($('#wind').dataset.angle !== String(degrees)) {
+        $('#wind').dataset.angle = degrees;
+        $('#wind-arrow').setAttribute('transform', `rotate(${degrees})`);
+        $('#wind').dataset.power = power === 0 ? 'none' : power < WIND.side ? 'weak' : 'good';
+        $('#wind-text').textContent = power === 0 ? 'Pod wiatr' : power < WIND.side ? 'Słaby wiatr' : power < 0.9 ? 'Wiatr z boku' : 'Z wiatrem';
+      }
+      if ($('#gears').dataset.gear === String(gear)) return;
+      $('#gears').dataset.gear = gear;
+      [...$('#gears').children].forEach((item, i) => item.toggleAttribute('data-on', BOAT.gears.length - 2 - i === gear));
+    },
     // draw: napięcie łuku 0-1 albo null bez łuku. Kółko wokół kropki zaciska się aż do pełnego napięcia.
     // reaches: cios bronią białą dosięgnie teraz przeciwnika. blocked: { x, y } na ekranie, gdy coś zatrzyma strzałę przed kropką.
     setCrosshair(visible, { draw, reaches, blocked }) {
@@ -311,7 +328,7 @@ export function createUI(actions, { volume, muted }) {
       if (!death) return;
       const text = `Odrodzenie za ${death.seconds} s`;
       if ($('#death-time').textContent === text) return;
-      $('#death-by').textContent = `Zabija Cię: ${death.killer}`;
+      $('#death-by').textContent = death.killer ? `Zabija Cię: ${death.killer}` : 'Toniesz';
       $('#death-time').textContent = text;
     },
     // rows: [{ name, ping, me }] albo null, własny gracz pierwszy. Bez `ping` gracz nie odpowiada.

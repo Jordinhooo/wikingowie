@@ -83,7 +83,15 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
   for (const page of [a, b]) await page.waitForFunction(() => __game.remotes.positions().length === 1);
   await a.waitForTimeout(300);
   // Wspólną miarą jest prawdziwy zegar testu, bo karty stoją na tym samym komputerze.
-  const read = (page, skew) => page.evaluate((skew) => __game.seaClock.time - (Date.now() / 1000 - skew), skew);
+  // Czas zmienia się co klatkę, więc odczyt między klatkami bywa spóźniony. Największy z kilku jest prawdziwy.
+  const read = (page, skew) => page.evaluate(async (skew) => {
+    let best = -Infinity;
+    for (let i = 0; i < 12; i++) {
+      await new Promise((done) => setTimeout(done, 25));
+      best = Math.max(best, __game.seaClock.time - (Date.now() / 1000 - skew));
+    }
+    return best;
+  }, skew);
   const apart = async () => { const [p, q] = await Promise.all([read(a, 0), read(b, 37)]); return Math.abs(p - q); };
   const first = await apart();
   const c = await open(-20);
@@ -102,8 +110,8 @@ await runTest(5320, async ({ browser, url, check, watch }) => {
   // ---------- łódź, granica i płynność ----------
   await a.bringToFront();
   const boat = await a.evaluate(() => {
-    const { harbor, world } = __game, out = { gap: 0, tilt: 0 };
-    for (let t = 0; t < 200; t++) { harbor.update(t * 0.2); const { position, rotation } = harbor.boat; out.gap = Math.max(out.gap, Math.abs(position.y - world.waveHeight(position.x, position.z, t * 0.2))); out.tilt = Math.max(out.tilt, Math.abs(rotation.x), Math.abs(rotation.z)); }
+    const { boat, world } = __game, out = { gap: 0, tilt: 0 };
+    for (let t = 0; t < 200; t++) { boat.update(1 / 60, t * 0.2); const { position, rotation } = boat.root; out.gap = Math.max(out.gap, Math.abs(position.y - world.waveHeight(position.x, position.z, t * 0.2))); out.tilt = Math.max(out.tilt, Math.abs(rotation.x), Math.abs(rotation.z)); }
     return out;
   });
   check('łódź buja się na tych samych falach', boat.gap < 0.08 && boat.tilt > 0.005 && boat.tilt < 0.15, `przechył do ${((boat.tilt * 180) / Math.PI).toFixed(1)}°`);

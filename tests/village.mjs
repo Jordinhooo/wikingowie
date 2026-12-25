@@ -211,7 +211,7 @@ await runTest(5209, async ({ browser, url, check, watch }) => {
   const fps = await a.evaluate(async () => {
     const { remotes, player, renderer } = __game;
     let t = 0;
-    const feed = setInterval(() => { t += 0.05; for (let i = 0; i < 7; i++) { const [x, z] = at(Math.sin(i * 0.9 + t) * 2.4, i * 1.6 - 4); remotes.receive(`w${i}`, [x, z, t, 2, 0, 0, 80, 100, 0, 0, 0, 0]); } }, 50);
+    const feed = setInterval(() => { t += 0.05; for (let i = 0; i < 7; i++) { const [x, z] = at(Math.sin(i * 0.9 + t) * 2.4, i * 1.6 - 4); remotes.receive(`w${i}`, [x, z, t, 2, 0, 0, 80, 100, 0, 0, 0, 0, 0]); } }, 50);
     for (let i = 0; i < 7; i++) remotes.setProfile(`w${i}`, { name: `Gracz ${i}`, color: i, hair: i % 6, skin: i % 5 });
     player.placeAt(...at(0.3, -14), 1.18);
     player.view.pitch = 0.1;

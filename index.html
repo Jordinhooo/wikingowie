@@ -68,33 +68,51 @@
 
       <section id="controls" hidden>
         <h2>Sterowanie</h2>
-        <h3>Ruch i kamera</h3>
-        <dl>
-          <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>ruch względem kamery</dd>
-          <dt>Mysz</dt><dd>rozglądanie się</dd>
-          <dt>Obrót kółka</dt><dd>kamera bliżej albo dalej</dd>
-          <dt><kbd>Shift</kbd></dt><dd>przełącza chód i bieg</dd>
-          <dt><kbd>Spacja</kbd></dt><dd>skok</dd>
-          <dt><span id="roll-ctrl"><kbd>Ctrl</kbd> albo </span><kbd>C</kbd></dt><dd>przewrót w stronę ruchu</dd>
-        </dl>
-        <h3>Walka</h3>
-        <dl>
-          <dt>Lewy przycisk</dt><dd>lekki atak</dd>
-          <dt>Wciśnięte kółko albo <kbd>E</kbd></dt><dd>mocny atak</dd>
-          <dt>Przytrzymanie ataku</dt><dd>cios wychodzi po puszczeniu</dd>
-          <dt>Prawy przycisk</dt><dd>blok, przerywa też własny atak</dd>
-        </dl>
-        <h3>Łuk</h3>
-        <dl>
-          <dt>Lewy przycisk</dt><dd>przytrzymany napina, puszczony strzela</dd>
-          <dt>Prawy przycisk</dt><dd>przerywa napinanie</dd>
-        </dl>
-        <h3>Inne</h3>
-        <dl>
-          <dt><kbd>F</kbd></dt><dd>wybór broni, przy kowalu</dd>
-          <dt><kbd>Tab</kbd></dt><dd>przytrzymany pokazuje graczy i ping</dd>
-          <dt><kbd>Esc</kbd></dt><dd>menu, a w zakładce powrót</dd>
-        </dl>
+        <div class="keys">
+          <div>
+            <h3>Ruch i kamera</h3>
+            <dl>
+              <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>ruch względem kamery</dd>
+              <dt>Mysz</dt><dd>rozglądanie się</dd>
+              <dt>Obrót kółka</dt><dd>kamera bliżej albo dalej</dd>
+              <dt><kbd>Shift</kbd></dt><dd>przełącza chód i bieg</dd>
+              <dt><kbd>Spacja</kbd></dt><dd>skok</dd>
+              <dt><span id="roll-ctrl"><kbd>Ctrl</kbd> albo </span><kbd>C</kbd></dt><dd>przewrót w stronę ruchu</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Walka</h3>
+            <dl>
+              <dt>Lewy przycisk</dt><dd>lekki atak</dd>
+              <dt>Wciśnięte kółko albo <kbd>E</kbd></dt><dd>mocny atak</dd>
+              <dt>Przytrzymanie ataku</dt><dd>cios wychodzi po puszczeniu</dd>
+              <dt>Prawy przycisk</dt><dd>blok, przerywa też własny atak</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Łuk</h3>
+            <dl>
+              <dt>Lewy przycisk</dt><dd>przytrzymany napina, puszczony strzela</dd>
+              <dt>Prawy przycisk</dt><dd>przerywa napinanie</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Łódź i woda</h3>
+            <dl>
+              <dt><kbd>F</kbd></dt><dd>chwyta i puszcza ster, z wody wchodzi na łódź</dd>
+              <dt><kbd>W</kbd><kbd>S</kbd></dt><dd>bieg: wstecz, stop, wiosła, pół żagla, pełny</dd>
+              <dt><kbd>A</kbd><kbd>D</kbd></dt><dd>ster w lewo i w prawo</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Inne</h3>
+            <dl>
+              <dt><kbd>F</kbd></dt><dd>wybór broni, przy kowalu</dd>
+              <dt><kbd>Tab</kbd></dt><dd>przytrzymany pokazuje graczy i ping</dd>
+              <dt><kbd>Esc</kbd></dt><dd>menu, a w zakładce powrót</dd>
+            </dl>
+          </div>
+        </div>
         <p class="note ctrl-note" hidden>W tej przeglądarce Ctrl+W zamyka kartę, więc do przewrotu używaj klawisza C.</p>
         <button type="button" class="back">Wstecz</button>
       </section>
@@ -145,6 +163,17 @@
     <div id="walking" role="status" title="Chód" hidden>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 3c2 0 3 2.200 3 4.500S10 12 8.300 12 5 9.800 5 7.300 6 3 8 3Zm-2 10.500h4.200V16a2.100 2.100 0 0 1-4.200 0ZM16 8c2 0 3 2 3 4.300S17.400 17 15.700 17 13 14.800 13 12.500 14 8 16 8Zm-2.200 10.300H18V20a2.100 2.100 0 0 1-4.200 0Z" fill="currentColor"/></svg>
       Chód
+    </div>
+    <div id="boat" class="wood" role="status" aria-label="Łódź" hidden>
+      <div>
+        <svg id="wind" viewBox="-50 -50 100 100" width="104" height="104" aria-hidden="true">
+          <circle r="47" /><path class="dead" d="M0 0 31.100 31.100A44 44 0 0 1 -31.100 31.100Z" />
+          <path class="ship" d="M0-25C8-14 9 4 6 21H-6C-9 4-8-14 0-25Z" />
+          <g id="wind-arrow"><path d="M0-46 10-31H4V-18H-4V-31H-10Z" /><path d="M-3 44V30M3 44V30" /></g>
+        </svg>
+        <p id="wind-text"></p>
+      </div>
+      <ol id="gears"></ol>
     </div>
     <button id="fullscreen" type="button" class="primary" hidden>Wróć na pełny ekran</button>
     <div id="crosshair" aria-hidden="true" hidden></div>

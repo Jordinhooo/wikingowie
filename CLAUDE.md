@@ -27,7 +27,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 `main.js` (start i pętla), `config.js` (WSZYSTKIE liczby balansu), `world.js` (wyspa, woda, drzewa, kolizje),
 `viking.js` (model, kolor, animacje, nazwa nad głową), `player.js` (sterowanie, skok, kamera), `combat.js` (zasady walki i stamina),
 `remote.js` (inni gracze i wygładzanie ruchu), `ui.js` (menu, paski, lista graczy), `sound.js` (dźwięki),
-`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost i łódź), `mountains.js` (góry w tle), `coast.js` (zarys wysp, głębokość i niewidzialna ściana), `sea.js` (fale, wspólny czas morza, tafla wody), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
+`keyguard.js` (pełny ekran i ochrona przed Ctrl+W), `gait.js` (chód i bieg liczone z toru stóp), `smithy.js` (chatka kowala), `village.js` (chaty, płoty, beczki, skrzynie), `harbor.js` (pomost), `sailing.js` (zasady żeglowania: kadłub, wiatr, biegi, zderzenia), `boat.js` (model łodzi, pokład i to, kto ją liczy), `mountains.js` (góry w tle), `coast.js` (zarys wysp, głębokość i niewidzialna ściana), `sea.js` (fale, wspólny czas morza, tafla wody), `npc.js` (postacie niezależne), `weapons.js` (modele i ruchy broni), `arrows.js` (lot strzał). Dane broni są w `WEAPONS` w `config.js`.
 
 ## Model viking.glb
 
@@ -69,7 +69,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
 - Funkcja `heightAt(x, z)` jest jedna dla siatki terenu i dla ustawiania postaci. Średni poziom wody to y=0.
 - Granica: niewidzialna ściana `WALL`, okrąg o promieniu 165 m wokół obu wysp. `holdInside()` cofa na okrąg, tak żeby gracz
   ślizgał się wzdłuż ściany. Odrzut też nie może wypchnąć za nią. `beyondLimit()` mówi, o ile metrów miejsce leży za granicą.
-- Na razie nie ma pływania, więc `holdInside()` zatrzymuje też na wodzie głębszej niż `WORLD.wadeDepth`. Dno opada do 4 m ok. 24 m od brzegu.
+- Dno opada do 4 m ok. 24 m od brzegu.
 - Na głównej wyspie 114 drzew (sosny pojedyncze i w kępach z `GROVES`, liściaste) i 25 kamieni. Po 3 warianty kształtu, `InstancedMesh`, losowy obrót i skala 0,8-1,4.
 - Na środku polana o promieniu 10 m bez drzew. Kolizje: gracz to koło 0,4 m, drzewa i kamienie to koła, wypychanie po okręgu.
 - Kolizje mają wysokość. Na przeszkodach ze `stand` (kamienie, kowadło, skrzynie) można stać, z krawędzi się spada.
@@ -79,14 +79,34 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Miejsca są liczone od jej środka: +z w stronę morza, środek wyspy na z = -24. Teren pod nią jest równy, a losowe drzewa i kamienie
   omijają wioskę, ścieżki i pomost (`reserved()` w `world.js`). Przejścia mają ponad 0,8 m albo są zamknięte. Po zmianie miejsc uruchom `tests/village.mjs`.
 - Ścieżki to kolor terenu na drobniej podzielonych trójkątach, kształt ziemi się nie zmienia. Kroki brzmią na nich jak na piasku.
-- Pomost (`PIER`) wchodzi w plażę bez progu. Łódź (`BOAT`) stoi burtą do jego końca i buja się na falach. Na razie nie da się na nią wejść.
+- Pomost (`PIER`) wchodzi w plażę bez progu. Łódź na początku stoi burtą do jego końca. Cumy widać, dopóki się stamtąd nie ruszy.
 - Płot da się przeskoczyć, a strzały i kamera przechodzą między żerdziami (`solidAt` w kolizji).
-- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 200-330 m od jej środka, bez kolizji i cieni. Wioska, pomost, łódź i góry to po jednej siatce.
+- Góry (`MOUNTAINS`) stoją za niewidzialną ścianą, 200-330 m od jej środka, bez kolizji i cieni. Wioska, pomost i góry to po jednej siatce.
 - Budynki i postacie niezależne dopisują swoje kolizje przez `addSolids()` w `world.js`: koła, obrócone prostokąty i dachy.
-  Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. `insideSolid()` mówi, czy punkt w czymś leży.
+  Prostokąty zatrzymują gracza i kamerę, dachy tylko kamerę i głowę przy skoku. Ruchomy pokład łodzi to `solids.decks`. `insideSolid()` mówi, czy punkt w czymś leży.
 - Mapa powstaje ze stałego ziarna przez `rng(seed)`. Nigdy nie używaj tu `Math.random()`, bo gracze zobaczą różne mapy.
 - Światło (`LIGHT` w `config.js`): mocne, ciepłe `DirectionalLight` z ostrym cieniem podążającym za graczem, słabsze `HemisphereLight`,
   bardzo lekka mgła, niebo z tarczą słońca. `NeutralToneMapping` i `exposure` pilnują, żeby kolory się nie przepaliły.
+
+## Łódź
+
+- F przy rumplu na rufie chwyta i puszcza ster. Steruje jedna osoba. W i S zmieniają bieg (`BOAT.gears`: wstecz, stop, wiosła, pół żagla, pełny żagiel), A i D to ster,
+  który po puszczeniu sam wraca na środek. Gdy ster zostaje pusty, bieg wraca na stop i łódź powoli staje.
+- Układ łodzi: +Z dziób, +X lewa burta. Kształt kadłuba (`halfBeam`, `sheer`, `keel`, `OUTLINE`) jest jeden dla modelu, pokładu i zderzeń.
+- Wiatr `windAt(czas morza)` jest funkcją wspólnego czasu, więc nie trzeba go wysyłać. `sailPower()`: 1 z wiatrem, 0,65 z boku, 0 powyżej 135° od wiatru.
+- Łódź zderza się z lądem (staje, gdzie woda ma `BOAT.draught`, ok. 3,7 m od linii wody), pomostem i ścianą. Uderzenie dziobem ją obraca.
+- Kołysanie każdy liczy u siebie z `waveHeight()`. Nie jest wysyłane.
+- Pasażer (`aboard` w `player.js`) ma miejsce zapisane względem łodzi i co klatkę płynie i obraca się razem z nią i kamerą. Dlatego `boat.update()` musi być przed `player.update()`.
+  Przez burtę przechodzi się tylko skokiem. Pokład zatrzymuje na nim, a w wodzie wypycha poza kadłub (`push()` w `boat.js`).
+- Kamera omija maszt i dzioby, ale nie wchodzi w kadłub ani w żagiel. Strzała wbita w łódź płynie z nią.
+- Liczby i zachowanie sprawdza `tests/boat.mjs`.
+
+## Pływanie
+
+- Gdy dno jest głębiej niż `SWIM.depth` pod falą, postać pływa (2,1 m/s). Stamina spada o 4/s w ruchu i 2/s w miejscu, a bez niej życie o 4/s.
+  Przepłynięcie między wyspami jest możliwe, ale kosztuje prawie całe życie.
+- W wodzie i przy sterze broń jest schowana i nie ma ataku, bloku, skoku ani przewrotu (`handsBusy()`).
+- Na plażę wychodzi się normalnie, a na łódź klawiszem F przy burcie. Utopiony odradza się jak po śmierci w walce, a `{t:'death', by}` niesie wtedy jego własny identyfikator.
 
 ## Smiðr
 
@@ -137,7 +157,7 @@ Używaj tych plików zamiast pisać własne odpowiedniki. Zmieniaj je tylko, gdy
   Wciśnięcie zaczyna zamach, puszczenie wyprowadza cios.
 - Prawy przytrzymany: blok, przerywa też własny zamach. Spacja: skok, przytrzymana nie powtarza skoku.
 - Zablokuj domyślne akcje przeglądarki: `contextmenu` oraz `mousedown` i `auxclick` dla przycisku 1 (inaczej scroll włącza autoprzewijanie).
-- Esc: pauza z menu, ale gra trwa dalej. Tab (przytrzymany): lista graczy z pingiem. F przy Smiðrze: wybór broni.
+- Esc: pauza z menu, ale gra trwa dalej. Tab (przytrzymany): lista graczy z pingiem. F: wybór broni przy Smiðrze, ster na łodzi, a z wody wejście na łódź.
 - Kropka na środku ekranu jest widoczna zawsze w grze, a w menu ukryta. Cel to pierwszy punkt na promieniu z kamery przez kropkę (`aimPoint()` w `main.js`).
   Ciosy też celują w ten punkt, a nie prosto przed postać. Kropka robi się czerwona, gdy cios bronią białą dosięgnie przeciwnika.
 - Kamera patrzy od -85° do +85°. Nie wchodzi pod ziemię ani w ściany, tylko przybliża się do postaci.
@@ -228,8 +248,13 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 ## Sieć (każdy odpowiada za siebie, nie ma hosta)
 
 - Każdy gracz sam liczy swoją pozycję, życie, staminę, zabójstwa i śmierci. Wyjście dowolnej osoby nie przerywa gry.
-- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch])`, liczby zaokrąglone do 2 miejsc.
+- 20 razy na sekundę: `sendState([x, z, yaw, vx, vz, anim, hp, stamina, kills, deaths, lift, pitch, place])`, liczby zaokrąglone do 2 miejsc.
   `yaw` to kierunek postaci, a nie kamery. `lift` to wysokość stóp nad ziemią, `pitch` to patrzenie w górę (ujemne) i w dół. `anim` to poza z `POSE` w `combat.js` (także trzymany zamach i przewrót), +8 przy nietykalności.
+  `place`: 0 ląd i powietrze, 1 łódź (miejsce, kierunek i prędkość są względem łodzi, a `lift` nad pokładem), 2 woda.
+- Łódź liczy jeden gracz (`owner`): sternik, a bez niego ten, kto miał ją ostatni. Wysyła `{t:'boat', term, steered, gear, x, z, yaw, vx, vz, turn, rudder}` 20 razy na sekundę,
+  a gdy łódź stoi, 2 razy. Reszta rysuje ją z opóźnieniem 100 ms.
+  Każde przejęcie ma większy `term`, a przy równym wygrywa mniejszy identyfikator, więc wszyscy zgadzają się co do jednego gracza. Gdy ktoś dołącza, `renew()` podnosi `term`,
+  żeby jego łódź spod pomostu nie wygrała z prawdziwą. Po wyjściu albo 3 s milczenia łódź przejmuje gracz z najmniejszym identyfikatorem.
 - Zdarzenia przez `sendEvent`:
   - `{t:'windup', heavy}` na starcie zamachu, `{t:'strike', heavy}` przy wyprowadzeniu ciosu, `{t:'cancel'}` przy anulowaniu,
     żeby inni widzieli to od razu;
@@ -254,7 +279,7 @@ Ta tabela dotyczy miecza. Pełne dane wszystkich broni są w `WEAPONS`.
 - Po każdym etapie uruchom grę i obejrzyj zrzuty ekranu z Playwrighta, nie zgaduj.
 - Test gry wieloosobowej: dwie strony w JEDNYM kontekście przeglądarki z `?net=local&room=TEST`.
 - W trybie deweloperskim wystaw `window.__game` (pozycje, życie, wymuszenie ataku), bo pointer lock trudno testować automatycznie.
-- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, w `view.mjs` menu, zoom, obracanie i bieg, a w `sea.mjs` fale, druga wyspa i granica), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
+- Gotowe testy: `npm test` (wyspa, wioska, menu, walka, dźwięki, chatka, bronie, łuk, wszystkie bronie razem, przewrót i ruch, w `view.mjs` menu, zoom, obracanie i bieg, w `sea.mjs` fale, druga wyspa i granica, a w `boat.mjs` łódź i pływanie), `npm run test:net -- relay` (przez serwer TURN), `npm run test:page` (gotowa wersja).
 - Na baterii Chrome obcina każdą stronę do 30 FPS i testy płynności nie przechodzą. Podłącz ładowarkę albo ustaw `FULL_FPS=1`.
 - Pełny ekran jest w testach wyłączony (dwie karty naraz potrafią wywrócić Chrome bez okna). Sprawdza go tylko `moves.mjs`.
 - Wysłanie gałęzi `main` na GitHuba od razu publikuje grę.

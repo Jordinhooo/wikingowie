@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneWithSkeleton } from 'three/addons/utils/SkeletonUtils.js';
-import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL } from './config.js';
+import { ANIMATION, ARROW, NAME_TAG, PLAYER, ROLL, SWIM } from './config.js';
 import { BODY_PARTS } from './combat.js';
 import { createGait } from './gait.js';
 import { PLAYER_COLORS, SKIN_COLORS, markLook, recolor } from './lowpoly.js';
@@ -166,6 +166,7 @@ export function createViking(look) {
   const along = { x: 0, z: 1 }; // kierunek kroków względem bioder
   let phase = 0, legTurn = 0, shownSpeed = 0, time = 0, moving = 0, running = 0, curled = 0, bank = 0, lastYaw = null;
   let strike = 0, guard = 0, dizzy = 0, hitLeft = 0, fall = 0, flash = HURT_FLASH;
+  let floating = 0, stroke = 0, holding = 0; // pływanie, faza ruchów pływaka i trzymanie rumpla
   let air = 0, landLeft = 0, wasAirborne = false, wasRolling = false, backwards = false;
   // Broń inna niż miecz: własny model w dłoni i ruchy liczone z toru dłoni.
   const held = new THREE.Mesh(undefined, materials.values().next().value), hidden = new Set();
@@ -483,6 +484,39 @@ export function createViking(look) {
     return { tumble, tuck, rise };
   }
 
+  // Pływanie: w ruchu ciało kładzie się na wodzie i płynie kraulem, w miejscu postać stoi w wodzie i porusza rękami.
+  // Zwraca kąt pochylenia całej postaci.
+  function poseSwim(dt, active) {
+    floating = approach(floating, active ? 1 : 0, dt / ANIMATION.swim.blendTime);
+    if (floating === 0) return 0;
+    const { tilt, still, strokes, kick, scull } = ANIMATION.swim, move = clamp(shownSpeed / SWIM.speed, 0, 1), before = stroke;
+    stroke = (stroke + lerp(strokes[0], strokes[1], move) * dt) % 1;
+    if (active && move > 0.5 && Math.floor(before * 2) !== Math.floor(stroke * 2)) listeners.onMove?.('step', 0.6);
+    const angle = stroke * 2 * Math.PI, bent = lerp(still, tilt, move);
+    [[armR, forearmR, -1, 0], [armL, forearmL, 1, Math.PI]].forEach(([arm, forearm, side, shift]) => {
+      turn.setFromAxisAngle(SIDE, -scull[0]).premultiply(wanted.setFromAxisAngle(FRONT, side * (scull[1] + 0.25 * Math.sin(angle * 2))));
+      arm.quaternion.slerp(turn.slerp(wanted.setFromAxisAngle(SIDE, angle + shift), move), floating);
+      forearm.quaternion.slerp(turn.setFromAxisAngle(SIDE, -lerp(0.7, 0.25, move)), floating);
+    });
+    [[legL, shinL, footL, 0], [legR, shinR, footR, Math.PI]].forEach(([leg, shin, foot, shift]) => {
+      const beat = Math.sin(angle * lerp(1, 3, move) + shift);
+      leg.quaternion.slerp(turn.setFromAxisAngle(SIDE, lerp(-0.35, 0.1, move) + kick * beat), floating);
+      shin.quaternion.slerp(turn.setFromAxisAngle(SIDE, lerp(0.6, 0.25, move) + kick * 0.6 * Math.cos(angle * lerp(1, 3, move) + shift)), floating);
+      foot.quaternion.slerp(turn.setFromAxisAngle(SIDE, 0.7 * move), floating);
+    });
+    head.quaternion.premultiply(turn.setFromAxisAngle(SIDE, -0.75 * bent * floating)); // twarz nad wodą
+    return bent * floating;
+  }
+
+  // Sternik trzyma rumpel prawą ręką.
+  function poseHelm(dt, grip) {
+    holding = approach(holding, grip ? 1 : 0, dt / ANIMATION.blendTime);
+    if (!grip) return;
+    root.updateMatrixWorld(true);
+    root.getWorldQuaternion(rootTurn);
+    reach(armR, forearmR, handR, grip, point.set(-0.6, -0.7, -0.3).applyQuaternion(rootTurn), holding);
+  }
+
   return {
     root,
     bones,
@@ -515,7 +549,8 @@ export function createViking(look) {
     // speed: m/s, moveAngle: kierunek ruchu względem przodu postaci (0 = do przodu, dodatni = w lewo). Liczy się tylko przy `facing`,
     // czyli gdy postać trzyma się kierunku kamery i chodzi także bokiem i tyłem. Bez tego sama obraca się tam, dokąd idzie.
     // pitch: patrzenie w górę (ujemne) i w dół, swing: chwila klipu Attack albo null, heavy: czy to mocny cios. Pozycję i obrót w bok ustawia wcześniej ten, kto woła.
-    update(dt, { speed = 0, moveAngle = 0, facing = false, swing = null, heavy = false, pitch = 0, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false } = {}) {
+    update(dt, { speed = 0, moveAngle = 0, facing = false, swing = null, heavy = false, pitch = 0, blocking = false, stunned = false, dead = false, roll = null, airborne = false, isProtected = false, swim = false, grip = null } = {}) {
+      const stowed = swim || grip !== null; // broń schowana
       time += dt;
       const blend = dt / ANIMATION.blendTime;
       shownSpeed = damp(shownSpeed, dead ? 0 : speed, 1 / ANIMATION.speedBlend, dt);
@@ -524,7 +559,8 @@ export function createViking(look) {
       guard = approach(guard, blocking && !dead ? 1 : 0, blend);
       dizzy = approach(dizzy, stunned && !dead ? 1 : 0, blend);
       moving = Math.sqrt(clamp(shownSpeed / PLAYER.walkSpeed, 0, 1)); // wolniej niż chód: i krótsze, i rzadsze kroki
-      running = clamp((shownSpeed - PLAYER.walkSpeed) / (PLAYER.runSpeed - PLAYER.walkSpeed), 0, 1);
+      if (swim) moving = 0;
+      running = swim ? 0 : clamp((shownSpeed - PLAYER.walkSpeed) / (PLAYER.runSpeed - PLAYER.walkSpeed), 0, 1);
       curled = approach(curled, roll === null ? 0 : 1, blend); // przewrót ma własne ułożenie ciała
       setWeights();
 
@@ -542,7 +578,7 @@ export function createViking(look) {
       const lastPhase = phase;
       phase = (phase + (backwards ? -1 : 1) * (shownSpeed / stride) * dt + 1) % 1;
       // Stopy dotykają ziemi na początku i w połowie cyklu.
-      if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !dead && roll === null)
+      if (Math.floor(lastPhase * 2) !== Math.floor(phase * 2) && speed > 0.8 && !airborne && !swim && !dead && roll === null)
         listeners.onMove?.('step', clamp(shownSpeed / PLAYER.runSpeed, 0.4, 1));
       for (const action of [upper.walk, upper.run]) action.time = armPhase() * action.getClip().duration;
       if (swing !== null) for (const { attack } of [lower, upper]) attack.time = Math.min(swing, attack.getClip().duration - 0.001);
@@ -568,7 +604,8 @@ export function createViking(look) {
       spine.quaternion.premultiply(turn.setFromEuler(lean));
       for (const material of materials.values()) material.emissive.copy(flash).multiplyScalar(hit * 0.8);
 
-      poseWeapon(dt, dead ? null : swing, heavy, pitch);
+      if (!stowed) poseWeapon(dt, dead ? null : swing, heavy, pitch);
+      const tilt = poseSwim(dt, swim && !dead);
 
       fall = dead ? Math.min(1, fall + dt / ANIMATION.fallTime) : 0;
       root.rotation.x = -(Math.PI / 2) * fall * fall;
@@ -586,10 +623,24 @@ export function createViking(look) {
         root.position.x -= center * Math.sin(angle) * Math.sin(yaw);
         root.position.z -= center * Math.sin(angle) * Math.cos(yaw);
       }
+      if (tilt > 0 && !rolled) { // obrót wokół klatki piersiowej, która trzyma się powierzchni wody
+        const { center } = ANIMATION.swim, back = center * Math.sin(tilt);
+        root.rotation.x = tilt;
+        root.position.y += center * (1 - Math.cos(tilt));
+        root.position.x -= back * Math.sin(rotation.y);
+        root.position.z -= back * Math.cos(rotation.y);
+      }
+      if (swim && dead) root.position.y += ANIMATION.swim.deadRise * fall * fall; // ciało unosi się na wodzie
+      if (tag) {
+        const { center } = ANIMATION.swim, above = NAME_TAG.y - center;
+        tag.sprite.position.set(0, center + above * Math.cos(tilt), -above * Math.sin(tilt)); // nazwa zostaje nad głową pływaka
+      }
+      poseHelm(dt, dead ? null : grip);
       if (tag) tag.sprite.visible = !dead && !(rolled?.tumble < 1);
       const shown = !isProtected || Math.floor(time / ANIMATION.blinkTime) % 2 === 0;
-      for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh);
-      for (const part of [held, bow, quiver, ...fists]) part.visible = shown;
+      for (const mesh of originals.keys()) mesh.visible = shown && !hidden.has(mesh) && !(stowed && (mesh.name === 'Sword' || mesh.name === 'Shield'));
+      for (const part of [held, bow, quiver]) part.visible = shown && !stowed;
+      for (const fist of fists) fist.visible = shown;
     },
   };
 }
